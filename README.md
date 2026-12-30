@@ -84,7 +84,8 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
 - `cargo build --release --locked`, then `python3 tools/release.py zip`, makes the zip in `dist`.
 - `cargo test --release --locked` runs the library's tests: the plugins against a stand-in for VISE and the title, and the app.
   `RGVI_PREVIEW=<folder>` with it saves pictures of the app's screens there.
-- `sh tests/luau/run.sh` compiles the scripts and tests the phone script.
+- `python3 tests/luau/run.py <folder>` compiles the scripts and tests the phone script. The folder has `luau` and `luau-compile`,
+  from [Luau's releases](https://github.com/luau-lang/luau/releases) (0.748, as VISE uses).
 
 ## Credits and licences
 
