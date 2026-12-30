@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use pengvin_mod::config::ConfigId;
 use pengvin_mod::{Host, LogLevel, NativeMod};
@@ -160,8 +161,10 @@ fn send_to_script(message: &Value) {
     unsafe { rg_phone_emit(text.as_ptr().cast(), text.len()) };
 }
 
-/// The title's store of pictures, as one number a character; empty when it can't be used.
-static STORE: Mutex<Option<Vec<u32>>> = Mutex::new(None);
+/// Where the title's store of pictures is, as one number a character, and when it was looked for. Empty when it can't be used:
+/// looked for again after a while, as upstream does.
+static STORE: Mutex<Option<(Vec<u32>, Instant)>> = Mutex::new(None);
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
 
 fn find_store() -> Vec<u32> {
     let folder = HOST.get().map_or("", |host| host.title_dir());
@@ -182,7 +185,10 @@ fn find_store() -> Vec<u32> {
 /// The title's picture of a model. On the pictures' own thread.
 fn vehicle_picture(model: &str) -> Option<Pixels> {
     let mut store = STORE.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = store.get_or_insert_with(find_store);
+    if (store.as_ref()).is_some_and(|(path, at)| path.is_empty() && at.elapsed() >= LOOK_AGAIN) {
+        *store = None;
+    }
+    let (path, looked) = store.get_or_insert_with(|| (find_store(), Instant::now()));
     if path.is_empty() {
         return None;
     }
@@ -204,8 +210,9 @@ fn vehicle_picture(model: &str) -> Option<Pixels> {
     let why = CStr::from_bytes_until_nul(&why).unwrap_or_default();
     let why = why.to_string_lossy();
     if answer == 2 {
-        // said once: no other vehicle's would come either
+        // said once for now: no other vehicle's would come either
         path.clear();
+        *looked = Instant::now();
         log(
             LogLevel::Warn,
             &format!("phone: the title's pictures: {why}; the app shows icons"),

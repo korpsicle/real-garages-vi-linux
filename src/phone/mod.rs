@@ -209,7 +209,7 @@ fn run(inbox: &Receiver<Order>, shared: &Shared, folder: &std::path::Path, outsi
                 match order {
                     Order::Open(session) => {
                         close(&mut open, &mut next_call);
-                        canvas.get_or_insert_with(|| {
+                        let canvas = canvas.get_or_insert_with(|| {
                             let files = folder.join(FILES);
                             let marv = std::fs::read(files.join("marv.png")).ok();
                             let canvas = Canvas::new(marv.as_deref());
@@ -221,6 +221,7 @@ fn run(inbox: &Receiver<Order>, shared: &Shared, folder: &std::path::Path, outsi
                                 }
                             }
                         });
+                        canvas.opened();
                         open = Some(Open {
                             session,
                             app: App::new(now, next_call, folder.join(FILES)),

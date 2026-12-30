@@ -494,6 +494,13 @@ impl Canvas {
         self
     }
 
+    /// The app was opened: pictures that didn't come are tried again.
+    pub fn opened(&mut self) {
+        if let Some(pictures) = &mut self.pictures {
+            pictures.ask_again();
+        }
+    }
+
     /// Is there a picture that wasn't there when the app was last drawn?
     pub fn arrived(&mut self) -> bool {
         self.pictures.as_mut().is_some_and(Pictures::arrived)
