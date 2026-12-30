@@ -248,7 +248,10 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
 
 ## Credits and licences
 
-- **Real Garages VI** © 2026 korpsicle, MIT ([LICENSE](LICENSE)). The port is under the same licence.
+- **Real Garages VI** © 2026 korpsicle, MIT ([LICENSE](LICENSE)). The port is under the same licence. It was made by
+  **[gw1337](https://github.com/gw1337x)** and **[AR.Levis](https://github.com/ARLeviss)**: the plugins for Linux, the Sunshine app
+  drawn without a browser, and the testing in the title.
+- **pengvin-mod** native mod ABI SDK, MIT ([sdk/pengvin-mod/LICENSE](sdk/pengvin-mod/LICENSE)).
 - The phone script is based on [phone-kit](https://github.com/dazacode/phone-kit) by dazacode, MIT OR Apache-2.0, used here under
   MIT ([LICENSE-phone-kit.txt](LICENSE-phone-kit.txt)). Putting a picture on the handset was worked out by vise-trailer
   (bagelshootingvertigo) and [Palmshift](https://github.com/Piixell/Palmshift) (Piixell). Reading buttons through the title's
@@ -258,7 +261,6 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
 - The reader of the title's pictures of vehicles: Kerosene's too, a port of [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs)
   by Ahmet Dedeler, with tables from Microsoft's silicon-rans, MIT ([LICENSE-picture-reader.txt](LICENSE-picture-reader.txt)).
 - [VISE](https://github.com/letilav0/VISE) by letilav0, MIT ([LICENSE-VISE.txt](LICENSE-VISE.txt)).
-- **pengvin-mod** native mod ABI SDK, MIT ([sdk/pengvin-mod/LICENSE](sdk/pengvin-mod/LICENSE)).
 - Registration fees: [the vehicle list](https://github.com/korpsicle/real-garages-vi#credits) upstream names.
 - The app's fonts, in the library: Selawik, OFL 1.1 ([LICENSE-Selawik-OFL.txt](LICENSE-Selawik-OFL.txt)), and a subset of Gelasio,
   OFL 1.1 ([LICENSE-Gelasio-OFL.txt](LICENSE-Gelasio-OFL.txt)). It's drawn with tiny-skia and ab_glyph;
