@@ -5,7 +5,7 @@ pub mod phone;
 pub mod settings;
 mod vise;
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,6 +13,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use pengvin_mod::config::ConfigId;
 use pengvin_mod::{Host, LogLevel, NativeMod};
+use phone::pictures::{self, Pixels};
 use phone::{Outside, Phone};
 use serde_json::Value;
 use settings::{ARMORED_VEHICLES, EVERYTHING_FREE, PRICE_MULTIPLIER, Switch};
@@ -39,6 +40,16 @@ unsafe extern "C" {
     fn rg_set_host(host: *const RgHost);
     fn rg_settings_changed();
     fn rg_phone_emit(json: *const c_char, len: usize) -> bool;
+    fn rg_vehicle_picture(
+        store: *const u32,
+        store_len: usize,
+        model: *const c_char,
+        model_len: usize,
+        user: *mut c_void,
+        take: unsafe extern "C" fn(*mut c_void, *const u32, u32, u32),
+        why: *mut c_char,
+        why_size: usize,
+    ) -> i32;
     fn rg_vise_plugin_init(host: *const c_void, info: *mut c_void) -> i32;
     fn rg_vise_plugin_shutdown(host: *const c_void);
 }
@@ -123,6 +134,7 @@ extern "C" fn phone_start() {
         let outside = Outside {
             send: send_to_script,
             log: |text| log(LogLevel::Info, &format!("phone: {text}")),
+            vehicles: vehicle_picture,
         };
         match Phone::start(PathBuf::from(host.mod_dir()), outside) {
             Ok(phone) => *the_phone() = Some(phone),
@@ -146,6 +158,86 @@ fn send_to_script(message: &Value) {
     let text = message.to_string();
     // SAFETY: `text` is live for the call, which copies it.
     unsafe { rg_phone_emit(text.as_ptr().cast(), text.len()) };
+}
+
+/// The title's store of pictures, as one number a character; empty when it can't be used.
+static STORE: Mutex<Option<Vec<u32>>> = Mutex::new(None);
+
+fn find_store() -> Vec<u32> {
+    let folder = HOST.get().map_or("", |host| host.title_dir());
+    let names = ["data", "ttdb", "ui", "ttdb_ui.ttpf"];
+    let store = (!folder.is_empty())
+        .then(|| pictures::find(folder.as_ref(), &names))
+        .flatten();
+    let store = store.as_ref().and_then(|path| path.to_str());
+    if store.is_none() {
+        log(
+            LogLevel::Warn,
+            "phone: the title's pictures of its vehicles weren't found; the app shows icons",
+        );
+    }
+    store.map_or_else(Vec::new, |path| path.chars().map(u32::from).collect())
+}
+
+/// The title's picture of a model. On the pictures' own thread.
+fn vehicle_picture(model: &str) -> Option<Pixels> {
+    let mut store = STORE.lock().unwrap_or_else(PoisonError::into_inner);
+    let path = store.get_or_insert_with(find_store);
+    if path.is_empty() {
+        return None;
+    }
+    let mut pixels: Option<Pixels> = None;
+    let mut why = [0u8; 200];
+    // SAFETY: the texts and `why` are live for the call with the lengths given; `take_picture` gets `pixels` back.
+    let answer = unsafe {
+        rg_vehicle_picture(
+            path.as_ptr(),
+            path.len(),
+            model.as_ptr().cast(),
+            model.len(),
+            (&raw mut pixels).cast(),
+            take_picture,
+            why.as_mut_ptr().cast(),
+            why.len(),
+        )
+    };
+    let why = CStr::from_bytes_until_nul(&why).unwrap_or_default();
+    let why = why.to_string_lossy();
+    if answer == 2 {
+        // said once: no other vehicle's would come either
+        path.clear();
+        log(
+            LogLevel::Warn,
+            &format!("phone: the title's pictures: {why}; the app shows icons"),
+        );
+    } else if answer == 3 {
+        log(
+            LogLevel::Warn,
+            &format!("phone: no picture of {model}: {why}"),
+        );
+    }
+    pixels
+}
+
+unsafe extern "C" fn take_picture(user: *mut c_void, from: *const u32, wide: u32, high: u32) {
+    guarded((), || {
+        // SAFETY: rg_vehicle_picture's own pixels, wide x high of them, and the `pixels` it was given.
+        let (from, to) = unsafe {
+            (
+                std::slice::from_raw_parts(from, wide as usize * high as usize),
+                &mut *user.cast::<Option<Pixels>>(),
+            )
+        };
+        let rgba = |p: &u32| {
+            let [b, g, r, a] = p.to_le_bytes();
+            [r, g, b, a]
+        };
+        *to = Some(Pixels {
+            wide,
+            high,
+            data: from.iter().flat_map(rgba).collect(),
+        });
+    });
 }
 
 unsafe extern "C" fn on_switch(user: usize, _id: ConfigId, on: bool) {

@@ -3,6 +3,7 @@
 
 use real_garages_vi::phone::app::{App, Screen};
 use real_garages_vi::phone::canvas::{Canvas, PIXEL_H, PIXEL_W};
+use real_garages_vi::phone::pictures::{Pictures, Pixels};
 use serde_json::{Value, json};
 
 const APP: &str = "scripts/real_garages_phone/apps/sunshine";
@@ -1192,4 +1193,73 @@ fn a_language_it_hasnt_got_stays_english() {
     app.message(0.2, &json!({"t": "pad", "b": "a"}), &canvas.fonts);
     assert_eq!(app.asking().unwrap().yes, "Pay & Register");
     assert!(app.draw(&mut canvas));
+}
+
+/// The title's pictures: one of the Dominator, all pink.
+fn title_pictures(model: &str) -> Option<Pixels> {
+    let pink = [255, 0, 200, 255].repeat(64 * 36);
+    (model == "dominator").then_some(Pixels {
+        wide: 64,
+        high: 36,
+        data: pink,
+    })
+}
+
+#[test]
+fn lots_and_vehicles_have_their_pictures() {
+    let mut fields = car_fields();
+    fields.as_array_mut().unwrap().push("pic".into());
+    let mut all = cars();
+    for (car, pic) in all
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(["dominator", "../x", "dinghy"])
+    {
+        car.as_array_mut().unwrap().push(pic.into());
+    }
+    let mut places = lots();
+    places[0]["id"] = "oceanbeach".into();
+    for car in all.as_array_mut().unwrap() {
+        if car[8] == "ocean" {
+            car[8] = "oceanbeach".into();
+        }
+    }
+    let extra = json!({"cars": pack(&all), "car_fields": fields, "lots": pack(&places)});
+    let mut p = Phone::new(with(extra));
+    let lots = std::path::Path::new(APP).join("lots");
+    let pictures = Pictures::start(lots, title_pictures).unwrap();
+    let canvas = std::mem::replace(&mut p.canvas, Canvas::new(None));
+    p.canvas = canvas.with_pictures(pictures);
+    // draws until nothing more comes
+    let settle = |p: &mut Phone, name: &str| {
+        let first = p.shot(name);
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            p.app.draw(&mut p.canvas);
+        }
+        assert!(!p.app.draw(&mut p.canvas), "{name}: drawn without need");
+        (first, p.shot(name))
+    };
+    let pink = |shot: &[u8]| {
+        let near = |p: &&[u8; 4]| p[0] > 250 && p[1] < 5 && p[2].abs_diff(200) < 3;
+        shot.as_chunks::<4>().0.iter().filter(near).count()
+    };
+    p.press("b");
+    p.down_to("home/car/1");
+    let (first, then) = settle(&mut p, "pictures_home");
+    assert_eq!(pink(&first), 0);
+    let small = pink(&then);
+    assert!((12_000..=148 * 92).contains(&small), "{small}");
+    p.press("a");
+    assert_eq!(p.app.screen(), Some(Screen::Car));
+    let big = pink(&settle(&mut p, "pictures_car").1);
+    // a little of it is under the header
+    assert!((150_000..=626 * 300).contains(&big), "{big}");
+    p.press("b");
+    p.down_to("home/lot/oceanbeach");
+    let (drawing, photo) = settle(&mut p, "pictures_lots");
+    let shots = drawing.iter().zip(&photo);
+    let changed = shots.filter(|(a, b)| a != b).count();
+    assert!(changed > 100_000, "{changed}");
 }

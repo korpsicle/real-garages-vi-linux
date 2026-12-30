@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a build needs besides cargo. Python 3.11 or newer, nothing to install.
 
-    python3 tools/release.py lib              fetches scripts/lib and the app's languages from the Real Garages VI release in tools/upstream.toml
+    python3 tools/release.py lib              fetches scripts/lib and the app's languages and lots from the Real Garages VI release in tools/upstream.toml
     python3 tools/release.py check [<tag>]    is the version the same everywhere? With a tag: is this ready to be released?
     python3 tools/release.py zip              makes dist/real-garages-vi-<version>-linux-x86_64.zip, after cargo build --release
 """
@@ -20,6 +20,7 @@ LIBRARY = "libreal_garages_vi.so"
 LIB = ROOT / "scripts/lib"
 APP = "scripts/real_garages_phone/apps/sunshine"
 LANG = ROOT / APP / "lang"
+LOTS = ROOT / APP / "lots"
 NOT_READY = "Not ready yet"
 
 
@@ -44,7 +45,7 @@ def fetch_lib():
     got = hashlib.sha256(data).hexdigest()
     if got != pin["sha256"]:
         sys.exit(f"{url}\n  has SHA-256 {got}\n  tools/upstream.toml says {pin['sha256']}")
-    files, words = {}, {}
+    files, words, lots = {}, {}, {}
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         for name in z.namelist():
             found = re.fullmatch(r"scripts/lib/([A-Za-z0-9_]+\.luau)", name)
@@ -52,13 +53,17 @@ def fetch_lib():
                 files[found[1]] = z.read(name)
             elif found := re.fullmatch(re.escape(APP) + r"/lang/([a-z]+\.json)", name):
                 words[found[1]] = z.read(name)
+            elif found := re.fullmatch(re.escape(APP) + r"/lots/([a-z0-9_]+\.jpg)", name):
+                lots[found[1]] = z.read(name)
             elif name.startswith("scripts/lib/") and not name.endswith("/"):
                 sys.exit(f"a file in scripts/lib that this script doesn't know: {name}")
     if "real_garages_core.luau" not in files:
         sys.exit("the zip has no scripts/lib/real_garages_core.luau")
     if "en.json" not in words or len(words) < 2:
         sys.exit(f"the zip has no languages in {APP}/lang")
-    for folder, content in [(LIB, files), (LANG, words)]:
+    if not lots:
+        sys.exit(f"the zip has no pictures in {APP}/lots")
+    for folder, content in [(LIB, files), (LANG, words), (LOTS, lots)]:
         if folder.exists():
             shutil.rmtree(folder)  # so nothing of another version stays
         folder.mkdir(parents=True)
@@ -100,8 +105,8 @@ def make_zip():
     library = ROOT / "target/release" / LIBRARY
     if not library.is_file():
         sys.exit(f"{library} is missing: cargo build --release --locked")
-    if not (LIB / "real_garages_core.luau").is_file() or not (LANG / "en.json").is_file():
-        sys.exit("scripts/lib or the languages are missing: python3 tools/release.py lib")
+    if not all(p.is_file() for p in [LIB / "real_garages_core.luau", LANG / "en.json", LOTS / "oceanbeach.jpg"]):
+        sys.exit("scripts/lib, the languages or the lots are missing: python3 tools/release.py lib")
     files = {LIBRARY: library, "LICENSE-pengvin-mod.txt": ROOT / "sdk/pengvin-mod/LICENSE"}
     for path in [ROOT / "mod.toml", ROOT / "README.md", *ROOT.glob("LICENSE*"), *(ROOT / "scripts").rglob("*")]:
         if path.is_file():

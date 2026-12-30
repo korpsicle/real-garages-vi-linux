@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use super::app::{Screen, Sheet};
 use super::canvas::{
-    Border, Color, Face, Fill, Fonts, Line, Op, PAGE_H, PAGE_W, Picture, Rect, TextStyle, baseline,
+    Border, Color, Face, Fill, Fonts, Line, Op, PAGE_H, PAGE_W, Rect, TextStyle, baseline,
 };
+use super::pictures::Picture;
 use super::status::{Car, Destination, Lot, Message, Offer, Payment, Status};
 use super::text::{
     by_name, dollars, dotted, imperial, number, price, size_line, space_name, spaces_line,
@@ -115,15 +116,15 @@ enum Badge<'a> {
     None,
     Marv,
     Icon(&'a str, Fill, Color),
-    /// A vehicle's: wider than the others.
-    Vehicle(&'a str, Fill, Color),
+    /// A vehicle's: wider than the others, with its picture or its icon.
+    Vehicle(&'a Car, Fill, Color),
 }
 
 fn vehicle(car: &Car) -> Badge<'_> {
     if car.state == "parked" {
-        Badge::Vehicle(car.icon(), Fill::Solid(Color::hex(0xE3E1DC)), NAVY)
+        Badge::Vehicle(car, Fill::Solid(Color::hex(0xE3E1DC)), NAVY)
     } else {
-        Badge::Vehicle(car.icon(), Fill::Solid(TEAL), WHITE)
+        Badge::Vehicle(car, Fill::Solid(TEAL), WHITE)
     }
 }
 
@@ -346,8 +347,7 @@ impl Builder<'_> {
         match &row.badge {
             Badge::None => {}
             Badge::Marv => {
-                self.push(Op::Picture {
-                    which: Picture::Marv,
+                self.push(Op::Marv {
                     rect: Rect::new(x, mid - 21.0, 42.0, 42.0),
                 });
             }
@@ -361,14 +361,22 @@ impl Builder<'_> {
                 });
                 self.icon(name, x + 10.0, mid - 11.0, 22.0, *color);
             }
-            Badge::Vehicle(name, fill, color) => {
+            Badge::Vehicle(car, fill, color) => {
+                let rect = Rect::new(x - 2.0, mid - 23.0, 74.0, 46.0);
                 self.push(Op::Box {
-                    rect: Rect::new(x - 2.0, mid - 23.0, 74.0, 46.0),
+                    rect,
                     radii: [9.0; 4],
                     fill: fill.clone(),
                     border: None,
                 });
-                self.icon(name, x + 24.0, mid - 11.0, 22.0, *color);
+                self.icon(car.icon(), x + 24.0, mid - 11.0, 22.0, *color);
+                if let Some(pic) = &car.pic {
+                    self.push(Op::Picture {
+                        which: Picture::SmallVehicle(pic.clone()),
+                        rect,
+                        radii: [9.0; 4],
+                    });
+                }
                 x += 28.0;
             }
         }
@@ -485,8 +493,8 @@ impl Builder<'_> {
         self.y += h;
     }
 
-    /// The sunset over a lot, with its painted lines and up to two palms.
-    fn art(&mut self, rect: Rect, radius: f32, palms: u8) {
+    /// A lot's picture, over a drawing for a lot without one: the sunset, its painted lines and up to two palms.
+    fn art(&mut self, lot: &Lot, rect: Rect, radius: f32, palms: u8) {
         let stops = [
             (0.0, 0xFFCF6B),
             (0.38, 0xF79A55),
@@ -540,6 +548,11 @@ impl Builder<'_> {
                 flip: true,
             });
         }
+        self.push(Op::Picture {
+            which: Picture::Lot(lot.id.as_str().into()),
+            rect,
+            radii: [radius, radius, 0.0, 0.0],
+        });
     }
 
     fn banner(&mut self, x: f32, width: f32, text: &str, sale: bool) {
@@ -615,7 +628,7 @@ impl Builder<'_> {
         let rect = self.card_at(x, wide, CARD, border, |b| {
             let (x, w) = (x + 1.5, wide - 3.0);
             b.y += 1.5;
-            b.art(Rect::new(x, b.y, w, 112.0), 12.5, 0);
+            b.art(card.lot, Rect::new(x, b.y, w, 112.0), 12.5, 0);
             if let Some(free) = &card.free {
                 let style = bold(12.5, WHITE);
                 let wide = b.fonts.width(free, &style) + 20.0;
@@ -1502,7 +1515,7 @@ fn listing(b: &mut Builder, lot: &Lot) {
     let rect = b.card(CARD, border, |b| {
         let (x, w) = (LEFT + 1.5, WIDE - 3.0);
         b.y += 1.5;
-        b.art(Rect::new(x, b.y, w, 150.0), 12.5, 2);
+        b.art(lot, Rect::new(x, b.y, w, 150.0), 12.5, 2);
         b.y += 150.0;
         b.banner(
             x,
@@ -1541,7 +1554,7 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
         let (x, w) = (LEFT + 1.5, WIDE - 3.0);
         b.y += 1.5;
         let high = w * 9.0 / 16.0;
-        b.art(Rect::new(x, b.y, w, high), 12.5, 1);
+        b.art(lot, Rect::new(x, b.y, w, high), 12.5, 1);
         b.y += high;
         b.banner(
             x,
@@ -1603,7 +1616,7 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
                 let row = link(&format!("lot/car/{}", car.key), &car.title, &detail);
                 let fill = Fill::Solid(Color::hex(0xE3E1DC));
                 b.row(&Row {
-                    badge: Badge::Vehicle(car.icon(), fill, NAVY),
+                    badge: Badge::Vehicle(car, fill, NAVY),
                     tail: chip(car),
                     ..row
                 });
@@ -1645,6 +1658,13 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
         );
     }
     b.icon(car.icon(), PAGE_W / 2.0 - 48.0, b.y + 27.0, 96.0, WHITE);
+    if let Some(pic) = &car.pic {
+        b.push(Op::Picture {
+            which: Picture::Vehicle(pic.clone()),
+            rect: hero,
+            radii: [RADIUS; 4],
+        });
+    }
     b.y += 150.0 + 12.0;
     let (x, w) = (LEFT + 4.0, WIDE - 8.0);
     b.y += b.paragraph(
@@ -1897,10 +1917,7 @@ fn thread(b: &mut Builder, s: &Status, new: &HashSet<String>) {
         color: Color(0, 0, 0, 0.18),
         clip: None,
     });
-    b.push(Op::Picture {
-        which: Picture::Marv,
-        rect: face,
-    });
+    b.push(Op::Marv { rect: face });
     b.y += 78.0;
     b.y += b.paragraph(
         LEFT,

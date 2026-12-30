@@ -2,6 +2,7 @@
 // functions start with a jump to ours, as if another mod had hooked them; their own bytes are what PengVIn's
 // original_bytes answers. Every case runs in a process of its own (the plugin's state is global).
 #include "../port/platform.h"
+#include "../port/ttpf.h"
 
 #include <vise/game_ui.hpp>
 
@@ -10,10 +11,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
 #include <pthread.h>
+#include <random>
 #include <string>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -22,6 +26,8 @@
 #include <vector>
 
 extern "C" {
+int32_t rg_vehicle_picture(const uint32_t*, size_t, const char*, size_t, void*, void (*)(void*, const uint32_t*, uint32_t, uint32_t),
+                           char*, size_t) noexcept;
 vise_status_t VISE_CALL rg_vise_plugin_init(const vise_host_api_v1* host, vise_plugin_info_v1* info);
 void VISE_CALL rg_vise_plugin_shutdown(const vise_host_api_v1* host);
 }
@@ -1270,6 +1276,51 @@ void messages_go_to_the_app()
     CHECK(rg_phone_emit(reply.data(), reply.size()) && heard("rgvi_phone.host") == reply);
 }
 
+// The smallest store the reader takes: one picture, 128 x 128 and all red, in one chunk that isn't packed.
+std::string red_store(const char* name)
+{
+    std::string s(512 + 0x10000, '\0');
+    const auto put = [&s](size_t at, auto v) { std::memcpy(&s[at], &v, sizeof v); };
+    std::memcpy(&s[0], "RDS5", 4);
+    put(4, uint32_t{2});                      // chunks, with the end
+    put(16, uint32_t{1});                     // the index, in 256 bytes
+    put(0x18, uint32_t{2});                   // the chunk: from 512
+    put(0x20, uint32_t{(512 + 0x10000) >> 8}); // its end in the file
+    put(0x24, uint32_t{4});                   // and unpacked: 64 KiB
+    std::memcpy(&s[256], "ETPF", 4);
+    put(264, uint32_t{1});
+    put(272, uint32_t{127 | 127 << 14});
+    put(276, uint32_t{1 | 71 << 3 | 1 << 21}); // one level, BC1, flat
+    put(288, ttpf::name64(name));
+    for (size_t at = 512; at < s.size(); at += 8) put(at, uint64_t{0xF800});
+    return s;
+}
+
+void a_vehicles_picture_is_read()
+{
+    const auto file = std::filesystem::temp_directory_path() / ("rgvi-store-" + std::to_string(std::random_device{}()));
+    const std::string path = file.string();
+    const std::vector<uint32_t> store(path.begin(), path.end());
+    std::vector<uint32_t> pixels;
+    char why[100] = "";
+    const auto ask = [&](const std::string& model) {
+        const auto take = [](void* user, const uint32_t* p, uint32_t w, uint32_t h) {
+            static_cast<std::vector<uint32_t>*>(user)->assign(p, p + size_t{w} * h);
+        };
+        why[0] = 0;
+        return rg_vehicle_picture(store.data(), store.size(), model.data(), model.size(), &pixels, take, why, sizeof why);
+    };
+    CHECK(ask("taco") == 2 && why[0]);
+    std::ofstream(file, std::ios::binary) << std::string(1000, 'x');
+    CHECK(ask("taco") == 2 && why[0]);
+    std::ofstream(file, std::ios::binary) << red_store("grid_sml_l_veh_taco_truck");
+    const int32_t taco = ask("taco"), other = ask("banshee");
+    std::error_code gone;
+    std::filesystem::remove(file, gone);
+    CHECK(taco == 0 && other == 1);
+    CHECK(pixels == std::vector<uint32_t>(128 * 128, 0xFFFF0000));
+}
+
 void nothing_runs_after_the_end()
 {
     start();
@@ -1312,6 +1363,7 @@ const std::map<std::string, void (*)()> cases{
     CASE(pictures_go_to_the_phone),
     CASE(pictures_in_use_are_released_later),
     CASE(messages_go_to_the_app),
+    CASE(a_vehicles_picture_is_read),
     CASE(nothing_runs_after_the_end),
 };
 

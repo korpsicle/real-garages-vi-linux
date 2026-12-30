@@ -1447,7 +1447,8 @@ impl App {
 
     /// Draws the page when anything on it changed since the last time. Returns whether it did.
     pub fn draw(&mut self, canvas: &mut Canvas) -> bool {
-        if !std::mem::take(&mut self.stale) {
+        // both are asked: the pictures are taken in either way
+        if !(canvas.arrived() | std::mem::take(&mut self.stale)) {
             return false;
         }
         canvas.background(self.scroll);

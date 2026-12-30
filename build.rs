@@ -17,10 +17,12 @@ fn main() {
     let plugin = make_build(&root)
         .file("port/entry.cpp")
         .file("port/phone.cpp")
+        .file("port/pictures.cpp")
         .file("port/platform.cpp")
         .file("port/rgvi_jammer.cpp")
         .file("port/rgvi_loadout.cpp")
         .file("port/rgvi_perf.cpp")
+        .file("port/ttpf.cpp")
         .file("port/vehicle_search.cpp")
         .compile_intermediates();
     make_build(&root)
