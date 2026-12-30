@@ -106,6 +106,12 @@ impl Pictures {
         any
     }
 
+    /// Those that didn't come are asked for once more: the app was opened again.
+    pub fn ask_again(&mut self) {
+        self.slots
+            .retain(|_, slot| matches!(slot, Slot::Here { .. }));
+    }
+
     /// Before the app is drawn anew.
     pub fn next(&mut self) {
         self.drawn += 1;
@@ -342,6 +348,27 @@ mod tests {
         // on the screen: it stays
         p.make_room(0);
         assert_eq!(p.slots.len(), 1);
+    }
+
+    #[test]
+    fn a_picture_that_failed_is_asked_for_again() {
+        static ASKED: AtomicBool = AtomicBool::new(false);
+        // fails the first time
+        let vehicles: Vehicles = |_| ASKED.swap(true, Ordering::Relaxed).then(|| halves(4, 4));
+        let mut p = Pictures::start(PathBuf::new(), vehicles).unwrap();
+        let picture = Picture::Vehicle("a".into());
+        assert!(p.get(&picture, 10, 10).is_none());
+        while !ASKED.load(Ordering::Relaxed) {
+            std::thread::yield_now();
+        }
+        p.ask_again();
+        assert!(p.get(&picture, 10, 10).is_none());
+        while !p.arrived() {
+            std::thread::yield_now();
+        }
+        // one that's here stays
+        p.ask_again();
+        assert!(p.get(&picture, 10, 10).is_some());
     }
 
     #[test]
