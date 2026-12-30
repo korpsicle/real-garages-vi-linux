@@ -3,6 +3,8 @@
 > **Not ready yet.** This repository is new and has no release to install. We're bringing the port up to date with the Windows
 > version first. Until then, install Real Garages VI from PengVIn's community mod catalog, which has the port at 0.23.1.
 
+![Real Garages VI: lots, marinas, an airfield and Rafi's Garage](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/hero-features.jpg)
+
 Expanded garages, run in the title by **Sunshine Storage & Registry**: form a company with a lawyer, buy lots, marinas and an
 airfield from an app on the phone, register your cars, boats and aircraft there, and they stay parked for real. Walk up and
 drive one away, or have it brought to you, fixed up, by Rafi. He also modifies them: cars in town, and cars, boats, planes and
@@ -38,15 +40,21 @@ this repository.
 
 ### Lots, marinas and an airfield
 
+![Lots](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/header-lots.jpg)
+
 **Ten lots** to buy, from a one-space yard behind a Pay 'n' Spray in Key Lento to the 22-bay paddock at Gellhorn Raceway and a
 truck yard for buses and semis, marked on the pause map, each with its picture in the app. A registered vehicle gets a space of
 its own; it's there whenever you come back. Spaces have sizes: trucks and ambulances need a large one (Gellhorn Raceway, Kalaga
 Backwoods Camp or Dino Golf), and buses, semis and anything bigger go to Caladium Farm.
 
+![Marinas](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/header-marinas.jpg)
+
 **Marinas for your boats:** two cheap slips at the far end of Peacock Bay's Pier 2, and the Admiral's Berth at Manatee Harbor on
 Penmarch Isle, big enough for the largest ship there is. The state doesn't register boats, so Marv documents them at $500 a foot.
 For $1,500 more, 19 kinds of boat carry scuba gear, ready to dive. Your boat waits at anchor in its slip, and Rafi brings it
 round by water when you call.
+
+![Airfield](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/header-airfield.jpg)
 
 **An airfield for your aircraft:** Southpoint Airfield in Mariana County, with a stand for a plane up to 72 ft and a helipad for
 anything with rotors. Marv files aircraft by size, and armed ones by what they carry: a fighter jet is $2,000,000. Aircraft
@@ -62,6 +70,8 @@ working rear door.
 loot in it is marked on the map.
 
 ### Rafi's Garage
+
+![Rafi's Garage](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/header-rafis-garage.jpg)
 
 Rafi works out of Euroform Automotive's back door and can part almost anything, including the cars the title's own mod shops turn
 away. It's marked on the map from the start, and trackers are jammed nearby. Preview any part on any car, and buy parts for a car
@@ -79,6 +89,8 @@ aside).
   loose cargo for pickup beds and trunks.
 - **Back to Factory Look** (in Rafi's Services) gives back everything spent on a car.
 
+![Rafi's Workshop at Wild Hog Point, at night](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/release-0.23-workshop.jpg)
+
 **Rafi at Wild Hog Point**, three places, each on the map:
 
 - **Rafi's Workshop**, for cars, bikes, trucks and buses: everything his garage in town does, for **20% less**.
@@ -88,7 +100,28 @@ aside).
 
 Prefer Wild Hog Point untouched? The app's Settings take the platform and the shelter away; Rafi still works there.
 
-Upstream's [README](https://github.com/korpsicle/real-garages-vi#readme) has it all with pictures.
+| ![A speedboat at Rafi's Dock](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/release-0.23-dock.jpg) | ![An armed Buzzard at Rafi's Airstrip](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/release-0.23-airstrip.jpg) |
+| --- | --- |
+| Rafi's Dock | Rafi's Airstrip |
+
+<table>
+  <tr>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-marv-letter.jpg" alt="Marv Tolliver's letter in the Sunshine app" width="200"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-vehicles.jpg" alt="My Vehicles: registered cars and where they're kept" width="200"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-vehicle.jpg" alt="A vehicle's page: status, lot, condition, delivery" width="200"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-marv-rafi.jpg" alt="Marv's message offering Rafi, driver and mechanic" width="200"></td>
+  </tr>
+  <tr>
+    <td align="center">Marv's letter</td>
+    <td align="center">Your vehicles</td>
+    <td align="center">One vehicle</td>
+    <td align="center">Marv offers Rafi</td>
+  </tr>
+</table>
+
+![The pause map with Sunshine lot markers](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/gallery-map.jpg)
+
+The pictures are from the Windows version; its [README](https://github.com/korpsicle/real-garages-vi#readme) is there too.
 
 ## Controls
 
