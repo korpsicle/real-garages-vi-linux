@@ -36,7 +36,10 @@ local Screen = require("real_garages_screen")
 local Loadout = require("real_garages_loadout")
 local Plates = require("real_garages_plates")
 local Gear = require("real_garages_gear")
+local Trunk = require("real_garages_trunk")
 local Workshop = require("real_garages_workshop")
+local Language = require("real_garages_language")
+require("real_garages_lang").load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any })
 require("real_garages_rafi") -- answers Rafi's script; nothing here calls it
 
 local world_dt = 0 -- frame time the world hasn't been given yet (see on_tick)
@@ -105,6 +108,7 @@ local function tick_world(dt: number)
 			-- a boat or an aircraft, just after a load or a jump, or while you're in Rafi's shop: not yet
 		elseif c.state == "parked" then
 			Parked.tick_parked(c, r, inside, px, py, pz, dt)
+			if c.state == "parked" then Marks.tick_parked(c, r, inside) end
 		elseif not (Live.job and Live.job.id == c.id and (Live.job.deliver or Live.job.stand)) then
 			-- while it's being made anew, the new one is tick_spawn's to find, not "the car where you left it"
 			Out.tick_out(c, r, inside, dt)
@@ -113,6 +117,7 @@ local function tick_world(dt: number)
 	end
 	Out.tick_copies(dt, inside)
 	Out.tick_keep(inside)
+	if App.DEV then App.tick_hide(dt) end
 	Plates.tick_keep(dt, s.cars, Live.R, Live.garage_hold, function(h: string): boolean
 		for _, p in Live.painting do if p.h == h then return true end end
 		return G.refit.busy(h)
@@ -137,8 +142,9 @@ end
 vise.on_tick(function(dt: number)
 	if not vise.native.available() then return end
 	pcall(GameUI.update)
+	Language.tick(dt)
 	pcall(Screen.tick_stick, dt)
-	Session.sync()
+	Session.sync(dt)
 	local answered = App.answer()
 	if Live.gen == nil then return end
 	pcall(G.pay_owed, dt)
@@ -168,6 +174,8 @@ vise.on_tick(function(dt: number)
 	if not ok then Live.say("tick failed: " .. tostring(err)) end
 	local lok, lerr = pcall(Loadout.tick_loadout, wdt)
 	if not lok then Live.say("loadout failed: " .. tostring(lerr)) end
+	local tok, terr = pcall(Trunk.tick, wdt)
+	if not tok then Live.say("trunks failed: " .. tostring(terr)) end
 	local nok, nerr = pcall(Session.check_story)
 	if not nok then Live.say("story check failed: " .. tostring(nerr)) end
 	pcall(Mail.tick_free, wdt)
@@ -187,11 +195,13 @@ vise.on_unload(function()
 	pcall(vise.exports.revoke, "real_garages.swap_car")
 	pcall(vise.exports.revoke, "real_garages.drop_car")
 	pcall(vise.exports.revoke, "real_garages.garage_hold")
+	pcall(vise.exports.revoke, "real_garages.words")
 	pcall(G.refit.flush)
 	pcall(Session.forget_world)
 	pcall(Workshop.forget)
 	pcall(Chat.close)
 	pcall(Lots.generators_back_on)
+	pcall(App.show_all)
 	Lots.lot_styles, Marks.mark_styles = nil, {}
 	pcall(GameUI.close_all)
 	for _, key in Notices.pics do if type(key) == "string" then pcall(vise.gameui.picture_release, key) end end

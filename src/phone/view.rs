@@ -7,9 +7,10 @@ use super::app::{Screen, Sheet};
 use super::canvas::{
     Border, Color, Face, Fill, Fonts, Line, Op, PAGE_H, PAGE_W, Picture, Rect, TextStyle, baseline,
 };
-use super::status::{Car, Lot, Message, Offer, Payment, Status};
+use super::status::{Car, Destination, Lot, Message, Offer, Payment, Status};
 use super::text::{
-    dollars, dotted, imperial, number, price, size_line, space_name, spaces_line, used,
+    by_name, dollars, dotted, imperial, number, price, size_line, space_name, spaces_line, t,
+    to_where, used,
 };
 
 const CARD: Color = Color::hex(0xF8F7F4);
@@ -32,6 +33,10 @@ pub const HEADER: f32 = 63.0;
 const LEFT: f32 = 12.0;
 const WIDE: f32 = PAGE_W - 24.0;
 const RADIUS: f32 = 14.0;
+/// What has the focus in a lane stays this far from the screen's sides.
+pub const LANE_EDGE: f32 = 16.0;
+/// Up to this many vehicles, Home lists them all.
+const FEW: usize = 5;
 
 fn text(face: Face, size: f32, color: Color) -> TextStyle {
     TextStyle::new(face, size, color)
@@ -46,12 +51,49 @@ fn bold(size: f32, color: Color) -> TextStyle {
 }
 
 /// Something the d-pad can stand on.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item {
     pub key: String,
     pub rect: Rect,
     /// How far above it the page shows when it gets the focus (CSS's scroll margin).
     pub above: f32,
+    /// The lane it's in: things side by side, which left and right go along.
+    pub lane: Option<&'static str>,
+    /// What's chosen in its lane.
+    pub chosen: bool,
+    /// Which group of a list it's in.
+    pub group: Option<usize>,
+}
+
+/// How far a lane is scrolled, and how far it can be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LanePlace {
+    pub name: &'static str,
+    pub at: f32,
+    pub most: f32,
+}
+
+/// How All Vehicles is sorted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Lot,
+    Name,
+    Type,
+    Newest,
+}
+
+impl Sort {
+    const ALL: [(Self, &str, &str, &str); 4] = [
+        (Self::Lot, "lot", "Lot", "Previous or next lot"),
+        (Self::Name, "name", "A to Z", "Previous or next letter"),
+        (Self::Type, "type", "Type", "Previous or next type"),
+        (Self::Newest, "new", "Newest", ""),
+    ];
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().find(|s| s.1 == name).map(|s| s.0)
+    }
 }
 
 /// A screen, laid out: what to draw, what can have the focus, and how long it is.
@@ -59,6 +101,9 @@ pub struct Item {
 pub struct Page {
     pub ops: Vec<Op>,
     pub items: Vec<Item>,
+    pub lanes: Vec<LanePlace>,
+    /// Where each group's heading is.
+    pub groups: Vec<f32>,
     pub height: f32,
 }
 
@@ -66,6 +111,16 @@ enum Badge<'a> {
     None,
     Marv,
     Icon(&'a str, Fill, Color),
+    /// A vehicle's: wider than the others.
+    Vehicle(&'a str, Fill, Color),
+}
+
+fn vehicle(car: &Car) -> Badge<'_> {
+    if car.state == "parked" {
+        Badge::Vehicle(car.icon(), Fill::Solid(Color::hex(0xE3E1DC)), NAVY)
+    } else {
+        Badge::Vehicle(car.icon(), Fill::Solid(TEAL), WHITE)
+    }
 }
 
 fn plain(icon: &str) -> Badge<'_> {
@@ -96,6 +151,8 @@ struct Row<'a> {
     tail: Tail,
     standout: bool,
     unread: bool,
+    /// Texts over as many lines as they take, instead of cut.
+    whole: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -191,6 +248,7 @@ impl Builder<'_> {
             key: key.to_owned(),
             rect,
             above: 76.0,
+            ..Item::default()
         });
         self.focus == Some(key)
     }
@@ -223,12 +281,44 @@ impl Builder<'_> {
         self.y += 22.1 + 8.0;
     }
 
+    /// Things side by side, as `body` puts them from the left on; it returns where the last one ends.
+    fn lane(&mut self, name: &'static str, along: f32, body: impl FnOnce(&mut Self) -> f32) {
+        let (op, item) = (self.page.ops.len(), self.page.items.len());
+        let end = body(self);
+        let most = (end + LEFT - PAGE_W).max(0.0);
+        let at = along.clamp(0.0, most);
+        for op in &mut self.page.ops[op..] {
+            op.shift(-at);
+        }
+        for item in &mut self.page.items[item..] {
+            item.rect.x -= at;
+            item.lane = Some(name);
+        }
+        self.page.lanes.push(LanePlace { name, at, most });
+    }
+
     fn row(&mut self, row: &Row) {
         let edge = if row.standout { 2.5 } else { 1.5 };
-        let inner = if matches!(row.badge, Badge::None) {
-            39.35
-        } else {
-            42.0
+        let (title, detail) = (bold(16.0, INK), regular(13.5, MUTED));
+        let whole = row.whole.then(|| {
+            let taken = if matches!(row.tail, Tail::None) {
+                0.0
+            } else {
+                34.0
+            };
+            let w = WIDE - (edge + 12.0) * 2.0 - taken;
+            [
+                self.fonts.wrap(&[(row.title, title)], w),
+                self.fonts.wrap(&[(row.detail, detail)], w),
+            ]
+        });
+        let inner = match (&row.badge, &whole) {
+            (_, Some([title, detail])) => {
+                title.len() as f32 * 20.8 + 1.0 + detail.len() as f32 * 17.55
+            }
+            (Badge::None, _) => 39.35,
+            (Badge::Vehicle(..), _) => 46.0,
+            _ => 42.0,
         };
         let rect = Rect::new(LEFT, self.y, WIDE, (inner + 20.0 + edge * 2.0f32).max(64.0));
         let focused = row.key.as_ref().is_some_and(|k| self.focusable(k, rect));
@@ -267,6 +357,16 @@ impl Builder<'_> {
                 });
                 self.icon(name, x + 10.0, mid - 11.0, 22.0, *color);
             }
+            Badge::Vehicle(name, fill, color) => {
+                self.push(Op::Box {
+                    rect: Rect::new(x - 2.0, mid - 23.0, 74.0, 46.0),
+                    radii: [9.0; 4],
+                    fill: fill.clone(),
+                    border: None,
+                });
+                self.icon(name, x + 24.0, mid - 11.0, 22.0, *color);
+                x += 28.0;
+            }
         }
         if row.unread {
             self.fill(Rect::new(x - 1.0, mid - 22.0, 12.0, 12.0), 6.0, CARD);
@@ -300,8 +400,14 @@ impl Builder<'_> {
                 right -= w + 20.0;
             }
         }
-        self.line(x, mid - 19.67, right - x, row.title, bold(16.0, INK));
-        self.line(x, mid + 2.13, right - x, row.detail, regular(13.5, MUTED));
+        if let Some([title, detail]) = &whole {
+            let top = mid - inner / 2.0;
+            let high = self.lines(title, x, top, right - x, Align::Left);
+            self.lines(detail, x, top + high + 1.0, right - x, Align::Left);
+        } else {
+            self.line(x, mid - 19.67, right - x, row.title, title);
+            self.line(x, mid + 2.13, right - x, row.detail, detail);
+        }
         if focused {
             self.ring(rect, [RADIUS; 4], 1.0);
         }
@@ -375,8 +481,8 @@ impl Builder<'_> {
         self.y += h;
     }
 
-    /// The sunset over a lot, with its painted lines and palms.
-    fn art(&mut self, rect: Rect, radius: f32, second_palm: bool) {
+    /// The sunset over a lot, with its painted lines and up to two palms.
+    fn art(&mut self, rect: Rect, radius: f32, palms: u8) {
         let stops = [
             (0.0, 0xFFCF6B),
             (0.38, 0xF79A55),
@@ -412,14 +518,16 @@ impl Builder<'_> {
         });
         let palm = Color::hex(0x2A2340).alpha(0.9);
         let bottom = rect.bottom() - 38.0;
-        let left = Rect::new(rect.x + 14.0, bottom - 72.0, 56.0, 72.0);
-        self.push(Op::Icon {
-            name: "palm",
-            rect: left,
-            color: palm,
-            flip: false,
-        });
-        if second_palm {
+        if palms > 0 {
+            let left = Rect::new(rect.x + 14.0, bottom - 72.0, 56.0, 72.0);
+            self.push(Op::Icon {
+                name: "palm",
+                rect: left,
+                color: palm,
+                flip: false,
+            });
+        }
+        if palms > 1 {
             let right = Rect::new(rect.right() - 10.0 - 50.4, bottom - 57.6, 44.8, 57.6);
             self.push(Op::Icon {
                 name: "palm",
@@ -445,9 +553,20 @@ impl Builder<'_> {
 
     /// Draws `body`, then puts a card of its height behind it. Returns the card's place.
     fn card(&mut self, color: Color, border: Option<Border>, body: impl FnOnce(&mut Self)) -> Rect {
+        self.card_at(LEFT, WIDE, color, border, body)
+    }
+
+    fn card_at(
+        &mut self,
+        x: f32,
+        wide: f32,
+        color: Color,
+        border: Option<Border>,
+        body: impl FnOnce(&mut Self),
+    ) -> Rect {
         let (top, at) = (self.y, self.page.ops.len());
         body(self);
-        let rect = Rect::new(LEFT, top, WIDE, self.y - top);
+        let rect = Rect::new(x, top, wide, self.y - top);
         self.page.ops.insert(
             at,
             Op::Box {
@@ -466,6 +585,68 @@ impl Builder<'_> {
             });
         }
         rect
+    }
+
+    /// A lot's spaces as a bar, the taken ones filled.
+    fn spaces(&mut self, s: &Status, lot: &Lot, x: f32, wide: f32, gap: f32) {
+        let one = ((wide + gap) / lot.slots.max(1) as f32 - gap).max(1.0);
+        for i in 0..lot.slots {
+            let taken = s.cars.iter().any(|c| c.lot == lot.id && c.slot == i + 1);
+            let color = if taken { TEAL } else { Color::hex(0xD9D6D0) };
+            let rect = Rect::new(x + i as f32 * (one + gap), self.y, one, 8.0);
+            self.fill(rect, 4.0, color);
+        }
+        self.y += 8.0;
+    }
+
+    /// A lot on a card of its own: its picture, its name with what `beside` says, a line, and what `body` puts below.
+    fn lot_card(
+        &mut self,
+        card: &LotCard,
+        x: f32,
+        wide: f32,
+        body: impl FnOnce(&mut Self, f32, f32),
+    ) {
+        let border = (self.focus != Some(&card.key)).then_some(SOLID);
+        let rect = self.card_at(x, wide, CARD, border, |b| {
+            let (x, w) = (x + 1.5, wide - 3.0);
+            b.y += 1.5;
+            b.art(Rect::new(x, b.y, w, 112.0), 12.5, 0);
+            if let Some(free) = &card.free {
+                let style = bold(12.5, WHITE);
+                let wide = b.fonts.width(free, &style) + 20.0;
+                let pill = Rect::new(x + w - 8.0 - wide, b.y + 8.0, wide, 22.25);
+                b.fill(pill, 11.125, Color(20, 17, 42, 0.86));
+                b.put(pill.x + 10.0, pill.y + 3.0, free, style);
+            }
+            b.y += 112.0 + 8.0;
+            let (x, w) = (x + 12.0, w - 24.0);
+            let style = bold(16.0, INK);
+            let mut name = w;
+            if !card.beside.is_empty() {
+                let wide = b.fonts.width(&card.beside, &style);
+                b.put(x + w - wide, b.y, &card.beside, style);
+                name -= wide + 8.0;
+            }
+            b.line(x, b.y, name, &card.lot.name, style);
+            b.y += 20.8;
+            b.line(x, b.y, w, &card.line, regular(13.0, MUTED));
+            b.y += 16.9;
+            body(b, x, w);
+            b.y += 11.0 + 1.5;
+        });
+        if self.focusable(&card.key, rect) {
+            self.ring(rect, [RADIUS; 4], 1.0);
+        }
+    }
+
+    /// What a page is about: a name, and a line under it.
+    fn from(&mut self, title: &str, detail: &str) {
+        let (x, w) = (LEFT + 4.0, WIDE - 8.0);
+        self.y += 12.0;
+        let style = bold(20.0, INK).line(23.0);
+        self.y += self.paragraph(x, self.y, w, title, style, Align::Left) + 2.0;
+        self.y += self.paragraph(x, self.y, w, detail, regular(14.0, MUTED), Align::Left) + 10.0;
     }
 
     fn fine(&mut self, text: &str, margin: f32, align: Align) {
@@ -493,6 +674,14 @@ impl Builder<'_> {
     }
 }
 
+struct LotCard<'a> {
+    key: String,
+    lot: &'a Lot,
+    free: Option<String>,
+    beside: String,
+    line: String,
+}
+
 #[derive(Clone, Copy)]
 enum Button {
     Full(Color),
@@ -514,9 +703,16 @@ const NAMES: [&str; 19] = [
 /// What the page shows besides the script's status.
 pub struct Extra<'a> {
     pub id: &'a str,
+    /// What was picked on the screen before: the lot a vehicle goes to.
+    pub sub: &'a str,
     pub about: &'a str,
     /// Messages that were unread when the conversation was opened: they stay marked new.
     pub new_messages: &'a HashSet<String>,
+    /// How far a lane is scrolled.
+    pub along: &'a dyn Fn(&str) -> f32,
+    pub sort: Sort,
+    /// Where the vehicle can go, once the script has said so.
+    pub moves: Option<&'a [Destination]>,
 }
 
 pub fn page(
@@ -563,6 +759,19 @@ pub fn page(
         Screen::Car => {
             if let Some(car) = s.car(extra.id) {
                 one_car(&mut b, s, car);
+            }
+        }
+        Screen::All => all_cars(&mut b, s, extra),
+        Screen::Move => {
+            if let Some(car) = s.car(extra.id) {
+                move_to_lot(&mut b, s, car, extra.moves);
+            }
+        }
+        Screen::MoveTo => {
+            let to = extra.moves.unwrap_or_default().iter();
+            let to = to.into_iter().find(|m| m.lot == extra.sub);
+            if let (Some(car), Some(lot), Some(to)) = (s.car(extra.id), s.lot(extra.sub), to) {
+                move_to_space(&mut b, car, lot, to);
             }
         }
         Screen::Spend => spending(&mut b, s),
@@ -729,13 +938,19 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
         offer(b, o);
     }
 
-    let count = if s.cars.is_empty() {
+    // a few are all listed here; with more, only those that aren't on their spaces, and the rest on a page of their own
+    let few = s.cars.len() <= FEW;
+    let mut cars: Vec<&Car> = s
+        .cars
+        .iter()
+        .filter(|c| few || c.shown_state() != "parked")
+        .collect();
+    let count = if cars.is_empty() {
         String::new()
     } else {
-        s.cars.len().to_string()
+        cars.len().to_string()
     };
-    b.section("My Vehicles", &count);
-    let mut cars: Vec<&Car> = s.cars.iter().collect();
+    b.section(if few { "My Vehicles" } else { "Out and About" }, &count);
     cars.sort_by(|a, c| {
         a.order().cmp(&c.order()).then(
             a.id.as_f64()
@@ -744,7 +959,14 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
         )
     });
     let mine: Vec<&Lot> = s.lots.iter().filter(|l| l.owned).collect();
-    if cars.is_empty() {
+    if !few && cars.is_empty() {
+        b.row(&fixed(
+            "check",
+            "Everything's parked",
+            "Vehicles you take out show up here.",
+        ));
+    }
+    if s.cars.is_empty() {
         let detail = mine.first().map_or_else(
             || "Buy a lot first, then register vehicles there.".to_owned(),
             |l| format!("Drive one to {} and register it.", l.name),
@@ -753,21 +975,15 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
     }
     for (i, car) in cars.iter().enumerate() {
         b.y += if i > 0 { 8.0 } else { 0.0 };
-        let badge = if car.state == "parked" {
-            plain(car.icon())
-        } else {
-            Badge::Icon(car.icon(), Fill::Solid(TEAL), WHITE)
-        };
-        let detail = car.line();
-        b.row(&Row {
-            badge,
-            tail: chip(car),
-            standout: car.standout,
-            ..link(&format!("home/car/{}", car.key), &car.title, &detail)
-        });
+        car_row(b, "home", car, &car.line());
     }
 
-    b.section("My Lots", "");
+    let count = if mine.len() > 1 {
+        mine.len().to_string()
+    } else {
+        String::new()
+    };
+    b.section("My Lots", &count);
     if mine.is_empty() {
         b.row(&fixed(
             "pin",
@@ -775,14 +991,40 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
             "Browse the listings below.",
         ));
     }
-    for (i, lot) in mine.iter().enumerate() {
-        b.y += if i > 0 { 8.0 } else { 0.0 };
-        let detail = dotted(&[used(lot), lot.distance.map_or_else(String::new, imperial)]);
-        let badge = Badge::Icon("pin", Fill::Solid(PINK), WHITE);
+    if !mine.is_empty() {
+        b.y += 4.0;
+        let top = b.y;
+        b.lane("lots", (extra.along)("lots"), |b| {
+            for (i, lot) in mine.iter().enumerate() {
+                b.y = top;
+                let free = lot.slots.saturating_sub(lot.used);
+                let card = LotCard {
+                    key: format!("home/lot/{}", lot.id),
+                    lot,
+                    free: Some(if free > 0 {
+                        t("{n} free", &[("n", &free.to_string())])
+                    } else {
+                        t("Full", &[])
+                    }),
+                    beside: String::new(),
+                    line: dotted(&[used(lot), lot.distance.map_or_else(String::new, imperial)]),
+                };
+                b.lot_card(&card, LEFT + i as f32 * 242.0, 232.0, |b, x, w| {
+                    b.y += 7.0;
+                    b.spaces(s, lot, x, w, 3.0);
+                });
+            }
+            LEFT + mine.len() as f32 * 242.0 - 10.0
+        });
+        b.y += 6.0;
+    }
+    if !few {
+        b.y += 14.0;
+        let n = s.cars.len().to_string();
+        let detail = t("{n} on file · by lot, name or type", &[("n", &n)]);
         b.row(&Row {
-            badge,
-            tail: Tail::None,
-            ..link(&format!("home/lot/{}", lot.id), &lot.name, &detail)
+            badge: Badge::Icon("car", Fill::Solid(NAVY), SUN),
+            ..link("home/all", "All Vehicles", &detail)
         });
     }
 
@@ -868,6 +1110,186 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
     b.about(extra.about);
 }
 
+fn car_row(b: &mut Builder, page: &str, car: &Car, detail: &str) {
+    b.row(&Row {
+        badge: vehicle(car),
+        tail: chip(car),
+        standout: car.standout,
+        ..link(&format!("{page}/car/{}", car.key), &car.title, detail)
+    });
+}
+
+/// The vehicles in groups, each with its heading: left and right go from one to the next.
+fn groups(s: &Status, sort: Sort) -> Vec<(String, Vec<&Car>)> {
+    let mut groups: Vec<(String, Vec<&Car>)> = Vec::new();
+    if sort == Sort::Lot {
+        // in the order of the listings
+        groups.extend(s.lots.iter().map(|l| (l.name.clone(), Vec::new())));
+    }
+    for car in &s.cars {
+        let name = match sort {
+            Sort::Lot => car.lot_name.clone(),
+            Sort::Name => match car.title.chars().next() {
+                Some(c) if c.is_ascii_alphabetic() => c.to_ascii_uppercase().to_string(),
+                _ => "0-9".to_owned(),
+            },
+            Sort::Type if car.category.is_empty() => t("Other", &[]),
+            Sort::Type => car.category.clone(),
+            Sort::Newest => t("Newest First", &[]),
+        };
+        match groups.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, cars)) => cars.push(car),
+            None => groups.push((name, vec![car])),
+        }
+    }
+    groups.retain(|(_, cars)| !cars.is_empty());
+    if sort != Sort::Lot {
+        groups.sort_by(|a, b| by_name(&a.0, &b.0));
+    }
+    let id = |c: &Car| c.id.as_f64().unwrap_or(0.0);
+    for (_, cars) in &mut groups {
+        cars.sort_by(|a, b| match sort {
+            Sort::Lot => a.slot.cmp(&b.slot),
+            Sort::Newest => id(b).total_cmp(&id(a)),
+            _ => by_name(&a.title, &b.title).then(id(a).total_cmp(&id(b))),
+        });
+    }
+    groups
+}
+
+fn all_cars(b: &mut Builder, s: &Status, extra: &Extra) {
+    b.y += 8.0 + 4.0;
+    b.lane("sorts", (extra.along)("sorts"), |b| {
+        let mut x = LEFT;
+        for (sort, name, label, _) in Sort::ALL {
+            let on = sort == extra.sort;
+            let label = t(label, &[]);
+            let (back, line, color) = if on {
+                (NAVY, NAVY, WHITE)
+            } else {
+                (CARD, LINE, INK)
+            };
+            let style = bold(14.0, color);
+            let tick = if on { 19.0 } else { 0.0 };
+            let wide = b.fonts.width(&label, &style) + tick + 29.0;
+            let rect = Rect::new(x, b.y, wide, 35.2);
+            let focused = b.focusable(&format!("all/sort/{name}"), rect);
+            if let Some(item) = b.page.items.last_mut() {
+                item.chosen = on;
+            }
+            b.push(Op::Box {
+                rect,
+                radii: [17.6; 4],
+                fill: Fill::Solid(back),
+                border: Some(Border {
+                    color: line,
+                    ..SOLID
+                }),
+            });
+            if on {
+                b.icon("check", x + 14.5, b.y + 10.6, 14.0, color);
+            }
+            b.put(x + 14.5 + tick, b.y + 8.5, &label, style);
+            if focused {
+                b.ring(rect, [17.6; 4], 1.0);
+            }
+            x += wide + 7.0;
+        }
+        x - 7.0
+    });
+    b.y += 35.2 + 6.0;
+
+    let groups = groups(s, extra.sort);
+    let hint = Sort::ALL
+        .iter()
+        .find(|h| h.0 == extra.sort)
+        .map_or("", |h| h.3);
+    if !hint.is_empty() && groups.len() > 1 {
+        b.y += 6.0;
+        let (hint, style) = (t(hint, &[]), regular(12.5, MUTED));
+        let wide = b.fonts.width(&hint, &style);
+        let x = (PAGE_W - wide) / 2.0;
+        b.push(Op::Icon {
+            name: "chev",
+            rect: Rect::new(x - 17.0, b.y + 2.6, 11.0, 11.0),
+            color: MUTED,
+            flip: true,
+        });
+        b.put(x, b.y, &hint, style);
+        b.icon("chev", x + wide + 6.0, b.y + 2.6, 11.0, MUTED);
+        b.y += 16.25;
+    }
+    for (n, (name, cars)) in groups.iter().enumerate() {
+        b.y += 2.0; // its heading keeps 16 px from what's above it, 14 of them its own
+        b.page.groups.push(b.y + 14.0);
+        b.section(name, &cars.len().to_string());
+        for (i, car) in cars.iter().enumerate() {
+            b.y += if i > 0 { 8.0 } else { 0.0 };
+            // under its lot's name, only the space
+            let detail = if extra.sort == Sort::Lot && car.shown_state() == "parked" {
+                car.space_name()
+            } else {
+                car.line()
+            };
+            car_row(b, "all", car, &detail);
+            if let Some(item) = b.page.items.last_mut() {
+                item.group = Some(n);
+                if i == 0 {
+                    item.above = 116.0; // its heading comes into view with it
+                }
+            }
+        }
+    }
+}
+
+fn move_to_lot(b: &mut Builder, s: &Status, car: &Car, moves: Option<&[Destination]>) {
+    let kept = t("Kept at {lot}", &[("lot", &car.lot_name)]);
+    b.from(&car.title, &format!("{kept} · {}", car.space_name()));
+    let Some(moves) = moves else { return };
+    let all: Vec<_> = moves
+        .iter()
+        .filter_map(|m| Some((m, s.lot(&m.lot)?)))
+        .collect();
+    if all.is_empty() {
+        b.row(&fixed(
+            "pin",
+            "No free space fits it",
+            "Free one up, or buy another lot.",
+        ));
+    }
+    for (i, (to, lot)) in all.into_iter().enumerate() {
+        b.y += if i > 0 { 8.0 } else { 0.0 };
+        let card = LotCard {
+            key: format!("move/{}", lot.id),
+            lot,
+            free: None,
+            beside: price(to.cost()),
+            line: to_where(to, lot),
+        };
+        b.lot_card(&card, LEFT, WIDE, |_, _, _| {});
+    }
+}
+
+fn move_to_space(b: &mut Builder, car: &Car, lot: &Lot, to: &Destination) {
+    let run = if to.free {
+        t("a free run", &[])
+    } else {
+        String::new()
+    };
+    b.from(
+        &lot.name,
+        &dotted(&[car.title.clone(), price(to.cost()), run]),
+    );
+    for (i, space) in to.spaces.iter().enumerate() {
+        b.y += if i > 0 { 8.0 } else { 0.0 };
+        b.row(&Row {
+            badge: plain("pin"),
+            tail: Tail::None,
+            ..link(&format!("moveto/{i}"), &space.name, "Free")
+        });
+    }
+}
+
 /// A row that opens something, with a chevron.
 fn link<'a>(key: &str, title: &'a str, detail: &'a str) -> Row<'a> {
     Row {
@@ -878,6 +1300,7 @@ fn link<'a>(key: &str, title: &'a str, detail: &'a str) -> Row<'a> {
         tail: Tail::Chevron,
         standout: false,
         unread: false,
+        whole: false,
     }
 }
 
@@ -891,6 +1314,7 @@ fn fixed<'a>(icon: &'a str, title: &'a str, detail: &'a str) -> Row<'a> {
         tail: Tail::None,
         standout: false,
         unread: false,
+        whole: false,
     }
 }
 
@@ -1073,8 +1497,8 @@ fn listing(b: &mut Builder, lot: &Lot) {
     let rect = b.card(CARD, border, |b| {
         let (x, w) = (LEFT + 1.5, WIDE - 3.0);
         b.y += 1.5;
-        b.art(Rect::new(x, b.y, w, 118.0), 12.5, true);
-        b.y += 118.0;
+        b.art(Rect::new(x, b.y, w, 150.0), 12.5, 2);
+        b.y += 150.0;
         b.banner(
             x,
             w,
@@ -1111,8 +1535,9 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
     b.card(CARD, Some(SOLID), |b| {
         let (x, w) = (LEFT + 1.5, WIDE - 3.0);
         b.y += 1.5;
-        b.art(Rect::new(x, b.y, w, 118.0), 12.5, false);
-        b.y += 118.0;
+        let high = w * 9.0 / 16.0;
+        b.art(Rect::new(x, b.y, w, high), 12.5, 1);
+        b.y += high;
         b.banner(
             x,
             w,
@@ -1132,7 +1557,7 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
             w,
             "car",
             &if lot.owned {
-                used(lot)
+                t("{spaces} used", &[("spaces", &used(lot))])
             } else {
                 spaces_line(lot)
             },
@@ -1141,20 +1566,7 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
         b.icon_line(x, w, "pin", if place.is_empty() { "—" } else { &place });
         if lot.owned && lot.slots > 0 {
             b.y += 8.0;
-            let one = ((w + 5.0) / lot.slots as f32 - 5.0).max(1.0);
-            for i in 0..lot.slots {
-                let color = if in_slot(i + 1).is_some() {
-                    TEAL
-                } else {
-                    Color::hex(0xD9D6D0)
-                };
-                b.fill(
-                    Rect::new(x + i as f32 * (one + 5.0), b.y, one, 8.0),
-                    4.0,
-                    color,
-                );
-            }
-            b.y += 8.0;
+            b.spaces(s, lot, x, w, 5.0);
         }
         b.y += 15.5;
     });
@@ -1184,8 +1596,9 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
                 };
                 let detail = dotted(&[name, doing]);
                 let row = link(&format!("lot/car/{}", car.key), &car.title, &detail);
+                let fill = Fill::Solid(Color::hex(0xE3E1DC));
                 b.row(&Row {
-                    badge: plain(car.icon()),
+                    badge: Badge::Vehicle(car.icon(), fill, NAVY),
                     tail: chip(car),
                     ..row
                 });
@@ -1321,6 +1734,13 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
         };
         buttons.push(("car/gps", format!("Set GPS to {to}"), Button::Full(NAVY)));
     }
+    if car.shown_state() == "parked" {
+        buttons.push((
+            "car/move",
+            "Move to another space".to_owned(),
+            Button::Full(NAVY),
+        ));
+    }
     if matches!(car.scuba.as_deref(), Some("add" | "swap"))
         && car.coming.is_none()
         && car.state != "wrecked"
@@ -1446,8 +1866,7 @@ fn link_label(m: &Message, s: &Status) -> Option<String> {
     Some(match m.link.as_deref()? {
         "market" => "View the listings".to_owned(),
         "letter" => "Read the letter".to_owned(),
-        "driver" if driver.is_some_and(|d| d.hired) => return None,
-        "driver" => format!("Hire {}", driver.map_or("him", |d| &d.name)),
+        "driver" => format!("Hire {}", driver.filter(|d| !d.hired)?.name),
         lot if lot.starts_with("lot/") => "Open the lot".to_owned(),
         _ => "Open".to_owned(),
     })
@@ -1561,6 +1980,7 @@ fn settings(b: &mut Builder, s: &Status) {
         b.row(&Row {
             badge: Badge::None,
             tail,
+            whole: true,
             ..link(&format!("settings/{value}"), title, detail)
         });
     }
@@ -1594,6 +2014,7 @@ fn settings(b: &mut Builder, s: &Status) {
         b.row(&Row {
             badge: Badge::None,
             tail,
+            whole: true,
             ..link(&format!("settings/{value}"), title, detail)
         });
     }
@@ -1964,8 +2385,12 @@ mod tests {
         };
         let extra = Extra {
             id: "",
+            sub: "",
             about: "",
             new_messages: &HashSet::new(),
+            along: &|_| 0.0,
+            sort: Sort::Lot,
+            moves: None,
         };
         let t = texts(&page(&fonts, Screen::Home, Some(&s), &extra, None));
         assert!(t.iter().any(|s| s == "Free · on Marv"), "{t:?}");

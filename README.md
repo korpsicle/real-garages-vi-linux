@@ -7,18 +7,20 @@ Expanded garages, run in the title by **Sunshine Storage & Registry**: form a co
 airfield from an app on the phone, register your cars, boats and aircraft there, and they stay parked for real. Walk up and
 drive one away, or have it brought to you, repaired.
 
-This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.23.1,
+This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.30.1,
 MIT), maintained collaboratively with **korpsicle**, **gw1337**, and **AR.Levis**. Please report Linux and PengVIn issues in
 this repository.
 
 ## What it does
 
-- **Sunshine**, an app on the phone: your vehicles and where they are, lots for sale, deliveries, what you've spent,
-  per-save text settings, and messages from Marv Tolliver, attorney at law. Start with a free space in Key Lento and one
+- **Sunshine**, an app on the phone: your vehicles and where they are, sorted by lot, name, type or newest, lots for sale,
+  deliveries, what you've spent, per-save text settings, and messages from Marv Tolliver, attorney at law. Start with a free space in Key Lento and one
   free registration, then form your LLC to expand.
 - **Lots, marinas and an airfield** to buy, marked on the pause map. A registered vehicle gets a space of its own and stays as
   you left it, with paint, parts, wear and body damage, through saves and reloads. Eligible boats can also carry usable scuba
   gear on deck, added during registration or later from the boat's page.
+- **Moving a vehicle** to another space or lot from its page in the app: free on the same lot, else the price of a delivery
+  or one of the driver's free runs.
 - **Delivery** to a road near you (open water for a boat), or a driver on retainer with five free runs a day.
 - **The Loadout** in every registered car's trunk, also in trucks and vans that have none by themselves.
 - **Rafi's Dock, Airstrip and Workshop at Wild Hog Point**: boats at the Dock and planes and helicopters at the Airstrip get paint, liveries, interiors, presets and more; cars, bikes, trucks and buses get work done at the Workshop for 20% less than in town. A Sunshine setting can leave the platform and shelter as they were.
@@ -65,12 +67,12 @@ may appear on the second home page.
   search.
 - Upstream shows its phone app with a hidden web browser. Here the library draws the same app itself, so no browser is needed.
 - The settings are PengVIn's instead of a file.
-- The scripts in `scripts/lib` are upstream's own, fetched unchanged from its 0.23.1 release when the mod is installed.
+- The scripts in `scripts/lib` are upstream's own, fetched unchanged from its 0.30.1 release when the mod is installed.
   `real_garages_garage.luau` and `real_garages_phone.luau` have small changes for the above. (If the native library ever
   fails to load, upstream error notices from `scripts/lib` may mention upstream's `.asi` plugin names.)
 
-**Back up your saves before updating from versions before 0.20.0.** Once you save with 0.20.0 or newer, versions before 0.20.0
-cannot open Sunshine in that save (including autosaves). You can go back to any version from 0.20.0 on at any time. Your story
+**Back up your saves before updating from versions before 0.30.0.** Once you save with 0.30.0 or newer, autosaves included,
+older versions can't open Sunshine in that save. You can go back to any version from 0.30.0 on at any time. Your story
 saves keep a small record of your company, lots and vehicles that the title ignores. Without the mod the vehicles aren't on
 their spaces; install it again and everything is back.
 

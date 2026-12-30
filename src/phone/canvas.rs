@@ -222,6 +222,29 @@ pub enum Op {
 }
 
 impl Op {
+    /// Moves it sideways.
+    pub fn shift(&mut self, by: f32) {
+        match self {
+            Self::Box { rect, fill, .. } => {
+                rect.x += by;
+                if let Fill::Radial(x, ..) = fill {
+                    *x += by;
+                }
+            }
+            Self::Shadow { rect, clip, .. } => {
+                rect.x += by;
+                if let Some(clip) = clip {
+                    clip.x += by;
+                }
+            }
+            Self::Text { x, .. } => *x += by,
+            Self::Icon { rect, .. }
+            | Self::Picture { rect, .. }
+            | Self::Stripes { rect, .. }
+            | Self::Stamp { rect, .. } => rect.x += by,
+        }
+    }
+
     /// The rows it can touch, a little too many rather than too few.
     fn rows(&self) -> (f32, f32) {
         match self {

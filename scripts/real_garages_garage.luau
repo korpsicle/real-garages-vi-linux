@@ -28,6 +28,9 @@ local Swap = require("real_garages_shop_swap")
 local Menu = require("real_garages_shop_menu")
 local Door = require("real_garages_shop_door")
 local Draw = require("real_garages_shop_draw")
+local Lang = require("real_garages_lang")
+local T = Lang.t
+Lang.load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any })
 
 -- Tuning ----------------------------------------------------------------------------------------------------------
 local STOP_SPEED = 1.0 -- m/s: slower than this counts as stopped in the bay
@@ -64,7 +67,7 @@ local function no_menu()
 	Now.say("not opening: neither the game nor VISE's overlay is drawing for us")
 	-- the game's own notice: ours (note) needs one of the two
 	pcall(function()
-		vise.gameui.notice("tip", "", "Rafi's Garage can't show its menu. Update VISE and restart.", nil, 10)
+		vise.gameui.notice("tip", "", T("Rafi's Garage can't show its menu. Update VISE and restart."), nil, 10)
 	end)
 end
 
@@ -74,6 +77,9 @@ local function tick_bay(dt: number)
 	if info_t >= Now.INFO_EVERY_S then
 		info_t = 0
 		info = Sunshine.garage(nil)
+		if info then
+			Lang.set(info.lang)
+		end
 		if info and info.gen ~= last_gen then
 			if last_gen ~= nil and info.gen ~= nil then after_load() end
 			last_gen = info.gen
