@@ -6,12 +6,12 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::canvas::{Canvas, Fonts, Op, PAGE_H, Rect};
-use super::status::{Offer, Status};
-use super::text::{dollars, number, price, spaces_line};
-use super::view::{self, Extra, HEADER, Item, Page};
+use super::canvas::{Canvas, Fonts, Op, PAGE_H, PAGE_W, Rect};
+use super::status::{Destination, Offer, Parcel, Status};
+use super::text::{dollars, number, price, spaces_line, t};
+use super::view::{self, Extra, HEADER, Item, LANE_EDGE, Page, Sort};
 
-pub const VERSION: &str = "0.23.1";
+pub const VERSION: &str = "0.30.1";
 const NAME: &str = "korpsicle/real-garages-vi";
 const POLL_S: f64 = 1.5;
 /// How long a call may wait for its answer.
@@ -29,9 +29,14 @@ pub enum Screen {
     Closed,
     Letter,
     Home,
+    /// Every vehicle, sorted.
+    All,
     Market,
     Lot,
     Car,
+    /// Moving a vehicle: which lot, then which space.
+    Move,
+    MoveTo,
     Spend,
     Thread,
     Settings,
@@ -111,18 +116,37 @@ struct Deal {
     note: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
 enum Waiting {
     Status,
     Version,
     ReadAll,
     Notice,
+    /// Where a vehicle can go: which one, and where it stood when that was asked.
+    Moves(String),
     Deal(Deal),
 }
+
+const MOVE: &str = "ssr.move";
 
 struct Call {
     name: &'static str,
     until: f64,
     what: Waiting,
+}
+
+/// What had the focus in a lane last, and how far along it is.
+#[derive(Default)]
+struct Lane {
+    last: Option<String>,
+    scroll: f32,
 }
 
 #[derive(Default)]
@@ -144,6 +168,7 @@ pub struct App {
     /// Where the focus starts: what had it when this screen was last left, else its first button.
     start: Option<String>,
     last_focus: HashMap<String, String>,
+    lanes: HashMap<&'static str, Lane>,
     scroll: f32,
     stick: Stick,
     sheet: Option<(Sheet, Page)>,
@@ -154,6 +179,13 @@ pub struct App {
     last_tick: f64,
     about: String,
     new_messages: HashSet<String>,
+    /// The vehicles, which come ahead of their status, and a status that was here before all of them.
+    parcel: Parcel,
+    held: Option<Value>,
+    sort: Sort,
+    /// Where the vehicle on the Move page can go, and what was asked for that.
+    moves: Option<Vec<Destination>>,
+    moves_asked: Option<String>,
     out: Vec<Value>,
     logs: Vec<String>,
     stale: bool,
@@ -174,6 +206,7 @@ impl App {
             focus: None,
             start: None,
             last_focus: HashMap::new(),
+            lanes: HashMap::new(),
             scroll: 0.0,
             stick: Stick::default(),
             sheet: None,
@@ -184,6 +217,11 @@ impl App {
             last_tick: now,
             about: format!("{NAME} v{VERSION}"),
             new_messages: HashSet::new(),
+            parcel: Parcel::default(),
+            held: None,
+            sort: Sort::Lot,
+            moves: None,
+            moves_asked: None,
             out: Vec::new(),
             logs: Vec::new(),
             stale: true,
@@ -283,7 +321,26 @@ impl App {
                 }
             }
             (Waiting::ReadAll | Waiting::Notice, _) => {}
+            (Waiting::Moves(asked), answer) => {
+                if self.moves_asked.as_ref() != Some(&asked) {
+                    return; // for a page that isn't open any more
+                }
+                match answer.and_then(|v| Destination::read(&v)) {
+                    Ok(moves) => {
+                        self.moves = Some(moves);
+                        self.refresh(now, fonts);
+                    }
+                    Err(why) => {
+                        self.say(now, why, true);
+                        self.leave_move();
+                        self.refresh(now, fonts);
+                    }
+                }
+            }
             (Waiting::Deal(deal), Ok(v)) => {
+                if deal.call == MOVE {
+                    self.leave_move();
+                }
                 if let Err(e) = self.take(now, &v, fonts) {
                     self.say(now, e, true);
                     return;
@@ -299,12 +356,32 @@ impl App {
                     self.call(now, "notify", vec![note.into()], Waiting::Notice);
                 }
             }
-            (Waiting::Deal(_), Err(why)) => self.say(now, why, true),
+            (Waiting::Deal(deal), Err(why)) => {
+                self.say(now, why, true);
+                if deal.call == MOVE {
+                    self.moves_asked = None; // what it can do may have changed
+                    self.refresh(now, fonts);
+                }
+            }
         }
     }
 
+    /// Back to the vehicle's own page.
+    fn leave_move(&mut self) {
+        while self.route.len() > 1 && self.here().0 == "move" {
+            self.route.pop();
+            self.scroll = 0.0;
+        }
+        self.moves_asked = None;
+    }
+
     fn take(&mut self, now: f64, v: &Value, fonts: &Fonts) -> Result<(), String> {
-        self.status = Status::read(v)?;
+        self.held = None;
+        let Some(whole) = self.parcel.fill(v) else {
+            self.held = Some(v.clone());
+            return Ok(());
+        };
+        self.status = Status::read(&whole)?;
         self.answered = true;
         self.refresh(now, fonts);
         Ok(())
@@ -337,6 +414,14 @@ impl App {
                 if let Some(v) = m["v"].as_f64() {
                     self.stick.want = v.clamp(-1.0, 1.0) as f32;
                     self.stick.at = now;
+                }
+            }
+            "event" if m["name"] == "ssr.cars" => {
+                self.parcel.add(&m["v"]);
+                if let Some(held) = self.held.take()
+                    && let Err(e) = self.take(now, &held, fonts)
+                {
+                    self.logs.push(format!("a status that can't be read: {e}"));
                 }
             }
             _ => {}
@@ -381,9 +466,24 @@ impl App {
 
     // ---- screens ----------------------------------------------------------------------------------------------------
 
+    /// The screen's name and what it's about.
     fn here(&self) -> (&str, &str) {
+        let (name, id, _) = self.place();
+        (name, id)
+    }
+
+    /// The same, and what was picked on it: "move/3/ocean" is moving vehicle 3 to a space on that lot.
+    fn place(&self) -> (&str, &str, Option<&str>) {
         let route = self.route.last().map_or("home", String::as_str);
-        route.split_once('/').unwrap_or((route, ""))
+        let mut parts = route.splitn(3, '/');
+        let name = parts.next().unwrap_or("home");
+        (name, parts.next().unwrap_or(""), parts.next())
+    }
+
+    /// The name this screen's last focus is kept under.
+    fn focus_name(&self) -> String {
+        let (name, _, sub) = self.place();
+        format!("{name}{}", if sub.is_some() { "/to" } else { "" })
     }
 
     fn go(&mut self, now: f64, to: &str, fonts: &Fonts) {
@@ -403,7 +503,19 @@ impl App {
         if !s.llc && !s.lots.iter().any(|l| l.owned) {
             return Some(Screen::Closed);
         }
+        if let ("move", id, sub) = self.place() {
+            s.car(id).filter(|c| c.shown_state() == "parked")?;
+            let Some(lot) = sub else {
+                return Some(Screen::Move);
+            };
+            let gone = self
+                .moves
+                .as_ref()
+                .is_some_and(|all| !all.iter().any(|m| m.lot == lot));
+            return (!gone).then_some(Screen::MoveTo);
+        }
         match self.here() {
+            ("all", _) => Some(Screen::All),
             ("letter", _) => Some(Screen::Letter),
             ("mail", _) => Some(Screen::Thread),
             ("market", _) => Some(Screen::Market),
@@ -433,13 +545,20 @@ impl App {
         if screen == Screen::Thread {
             self.read_messages(now);
         }
+        if matches!(screen, Screen::Move | Screen::MoveTo) {
+            self.ask_moves(now);
+        } else {
+            // asked again each time: a free run may be gone, a space taken
+            self.moves_asked = None;
+            self.moves = None;
+        }
         let entered = self.screen != Some(screen);
         self.screen = Some(screen);
         self.lay_out(fonts);
         if entered {
             let back = self
                 .last_focus
-                .get(self.here().0)
+                .get(&self.focus_name())
                 .filter(|k| self.item(k).is_some())
                 .cloned();
             self.start = back.or_else(|| {
@@ -447,6 +566,13 @@ impl App {
                 // the newest message in the conversation, the chosen option on Settings, else the first button
                 if screen == Screen::Thread {
                     items.last().map(|i| i.key.clone())
+                } else if screen == Screen::All {
+                    // the first vehicle, not how they're sorted
+                    items
+                        .iter()
+                        .find(|i| i.group.is_some())
+                        .or_else(|| items.first())
+                        .map(|i| i.key.clone())
                 } else if screen == Screen::Settings {
                     let chosen = format!(
                         "settings/{}",
@@ -496,12 +622,37 @@ impl App {
         self.call(now, "ssr.read_all", Vec::new(), Waiting::ReadAll);
     }
 
+    /// Asks where the vehicle on this page can go, once for where it's kept now.
+    fn ask_moves(&mut self, now: f64) {
+        let moving = |c: &Call| matches!(&c.what, Waiting::Deal(d) if d.call == MOVE);
+        if self.calls.values().any(moving) {
+            return;
+        }
+        let Some(c) = self.status.as_ref().and_then(|s| s.car(self.here().1)) else {
+            return;
+        };
+        let at = format!("{}:{}:{}", c.key, c.lot, c.slot);
+        if self.moves_asked.as_ref() == Some(&at) {
+            return;
+        }
+        let id = c.id.clone();
+        self.moves_asked = Some(at.clone());
+        self.moves = None;
+        self.call(now, "ssr.moves", vec![id], Waiting::Moves(at));
+    }
+
     fn lay_out(&mut self, fonts: &Fonts) {
         let Some(screen) = self.screen else { return };
+        let (_, id, sub) = self.place();
+        let along = |lane: &str| self.lanes.get(lane).map_or(0.0, |l| l.scroll);
         let extra = Extra {
-            id: self.here().1,
+            id,
+            sub: sub.unwrap_or_default(),
             about: &self.about,
             new_messages: &self.new_messages,
+            along: &along,
+            sort: self.sort,
+            moves: self.moves.as_deref(),
         };
         let focus = if self.sheet.is_none() {
             self.focus.as_deref()
@@ -541,8 +692,11 @@ impl App {
         if self.sheet.is_none() {
             if let Some(item) = self.item(&key).cloned() {
                 self.bring_into_view(&item);
+                if let Some(lane) = item.lane {
+                    self.bring_along(lane, &item);
+                }
             }
-            let name = self.here().0.to_owned();
+            let name = self.focus_name();
             self.last_focus.insert(name, key.clone());
         }
         self.focus = Some(key);
@@ -552,6 +706,33 @@ impl App {
         } else {
             self.lay_out(fonts);
         }
+    }
+
+    /// Moves a lane no further than it takes to show `item`, which has the focus in it now.
+    fn bring_along(&mut self, lane: &'static str, item: &Item) {
+        let Some(shown) = self.page.lanes.iter().find(|l| l.name == lane) else {
+            return;
+        };
+        let (left, right) = (LANE_EDGE, PAGE_W - LANE_EDGE);
+        let by = if item.rect.x < left {
+            item.rect.x - left
+        } else {
+            (item.rect.right() - right).max(0.0)
+        };
+        let scroll = (shown.at + by).clamp(0.0, shown.most);
+        let last = Some(item.key.clone());
+        self.lanes.insert(lane, Lane { last, scroll });
+    }
+
+    /// Where up and down enter a lane: where you left it, else at what's chosen in it, else at its first.
+    fn entrance(&self, lane: &str) -> Option<&str> {
+        let inside = || self.items().iter().filter(|i| i.lane == Some(lane));
+        let last = self.lanes.get(lane).and_then(|l| l.last.as_ref());
+        inside()
+            .find(|i| Some(&i.key) == last)
+            .or_else(|| inside().find(|i| i.chosen))
+            .or_else(|| inside().next())
+            .map(|i| i.key.as_str())
     }
 
     /// Scrolls no further than it takes to show `item` clear of the bar and the edges.
@@ -578,14 +759,16 @@ impl App {
         }
     }
 
-    /// The nearest in a direction: along it, with the sideways offset counted double.
-    fn step(&mut self, along: impl Fn(f32, f32) -> (f32, f32), page: f32, fonts: &Fonts) {
-        let Some(from) = self
-            .focus
-            .as_ref()
-            .and_then(|k| self.item(k))
-            .map(|i| i.rect.center())
-        else {
+    /// The nearest in a direction: along it, with the sideways offset counted double. Left and right stay in a lane (things
+    /// side by side), go from group to group on a list of groups, and leave the lanes alone anywhere else. Up and down take
+    /// a lane as one row as wide as the screen.
+    fn step(&mut self, to: Way, fonts: &Fonts) {
+        let page = match to {
+            Way::Up => -120.0,
+            Way::Down => 120.0,
+            Way::Left | Way::Right => 0.0,
+        };
+        let Some(from) = self.focus.as_ref().and_then(|k| self.item(k)).cloned() else {
             if let Some(first) = self.items().first().map(|i| i.key.clone()) {
                 self.focus_on(first, fonts);
             } else {
@@ -593,10 +776,35 @@ impl App {
             }
             return;
         };
+        let sideways = matches!(to, Way::Left | Way::Right);
+        if sideways
+            && from.lane.is_none()
+            && let Some(group) = from.group
+        {
+            self.step_group(to == Way::Left, &from.key, group, fonts);
+            return;
+        }
+        let (from_x, from_y) = from.rect.center();
         let mut best: Option<(f32, &Item)> = None;
         for item in self.items() {
-            let (x, y) = item.rect.center();
-            let (ahead, side) = along(x - from.0, y - from.1);
+            let (mut x, y) = item.rect.center();
+            if sideways {
+                if item.lane != from.lane {
+                    continue;
+                }
+            } else if let Some(lane) = item.lane {
+                if from.lane == Some(lane) || self.entrance(lane) != Some(&item.key) {
+                    continue;
+                }
+                x = from_x;
+            }
+            let (dx, dy) = (x - from_x, y - from_y);
+            let (ahead, side) = match to {
+                Way::Up => (-dy, dx),
+                Way::Down => (dy, dx),
+                Way::Left => (-dx, dy),
+                Way::Right => (dx, dy),
+            };
             let score = ahead + side.abs() * 2.0;
             if ahead > 1.0 && best.is_none_or(|(b, _)| score < b) {
                 best = Some((score, item));
@@ -609,12 +817,43 @@ impl App {
         }
     }
 
+    /// To the group before or after; left goes to the top of this one first, as a music player does with a song.
+    fn step_group(&mut self, left: bool, from: &str, group: usize, fonts: &Fonts) {
+        let first = |group: usize| {
+            let mut items = self.items().iter();
+            items
+                .find(|i| i.group == Some(group))
+                .map(|i| i.key.clone())
+        };
+        if left
+            && let Some(top) = first(group)
+            && top != from
+        {
+            self.focus_on(top, fonts);
+            return;
+        }
+        let to = if left {
+            group.checked_sub(1)
+        } else {
+            Some(group + 1)
+        };
+        if let Some(to) = to
+            && let Some(key) = first(to)
+        {
+            self.focus_on(key, fonts);
+            // its heading at the top
+            if let Some(top) = self.page.groups.get(to) {
+                self.scroll_to(top - HEADER - 13.0);
+            }
+        }
+    }
+
     fn pad(&mut self, now: f64, button: &str, fonts: &Fonts) {
         match button {
-            "up" => self.step(|x, y| (-y, x), -120.0, fonts),
-            "down" => self.step(|x, y| (y, x), 120.0, fonts),
-            "left" => self.step(|x, y| (-x, y), 0.0, fonts),
-            "right" => self.step(|x, y| (x, y), 0.0, fonts),
+            "up" => self.step(Way::Up, fonts),
+            "down" => self.step(Way::Down, fonts),
+            "left" => self.step(Way::Left, fonts),
+            "right" => self.step(Way::Right, fonts),
             "a" => {
                 if let Some(key) = self.focus.clone().filter(|k| self.item(k).is_some()) {
                     self.press(now, &key, fonts);
@@ -689,12 +928,41 @@ impl App {
             ("home", "driver") => self.hire_driver(fonts),
             // the row's name is the screen's: "market", "mail", "car/3", "lot/a"
             ("home", to) => self.go(now, to, fonts),
+            ("all", to) => match to.strip_prefix("sort/").and_then(Sort::named) {
+                Some(sort) => {
+                    self.sort = sort;
+                    self.refresh(now, fonts);
+                }
+                None => self.go(now, to, fonts),
+            },
+            ("move", lot) => {
+                let to = self.moves.iter().flatten().find(|m| m.lot == lot);
+                match to.map(|m| m.spaces.len()) {
+                    // one space it fits: nothing to pick
+                    Some(1) => self.move_to(lot, 0, fonts),
+                    Some(_) => {
+                        let to = format!("move/{}/{lot}", self.here().1);
+                        self.go(now, &to, fonts);
+                    }
+                    None => {}
+                }
+            }
+            ("moveto", space) => {
+                let lot = self.place().2.unwrap_or_default().to_owned();
+                if let Ok(space) = space.parse() {
+                    self.move_to(&lot, space, fonts);
+                }
+            }
             ("market", lot) => self.go(now, &format!("lot/{lot}"), fonts),
             ("lot", "buy") => self.buy_lot(fonts),
             ("lot", "gps") => self.lot_gps(now),
             ("lot", car) => self.go(now, car, fonts),
             ("car", "deliver") => self.deliver(now, fonts),
             ("car", "gps") => self.car_gps(now),
+            ("car", "move") => {
+                let to = format!("move/{}", self.here().1);
+                self.go(now, &to, fonts);
+            }
             ("car", "scuba") => self.add_scuba(fonts),
             ("car", "cancel") => self.unregister(fonts),
             ("settings", choice @ ("all" | "some" | "none")) => {
@@ -825,6 +1093,7 @@ impl App {
             _ if l.water => "Bring a boat there",
             Some("hangar") => "Bring a plane or helicopter there",
             Some("helipad") => "Land a helicopter there",
+            _ if l.pad => "Drive a vehicle or fly a helicopter there",
             _ => "Drive a vehicle there",
         };
         let sheet = Sheet {
@@ -966,6 +1235,62 @@ impl App {
         self.ask(sheet, fonts);
     }
 
+    /// Asks before a vehicle goes to space number `space` of those `lot` has for it.
+    fn move_to(&mut self, lot: &str, space: usize, fonts: &Fonts) {
+        let moving = |c: &Call| matches!(&c.what, Waiting::Deal(d) if d.call == MOVE);
+        if self.calls.values().any(moving) {
+            return;
+        }
+        let Some(s) = &self.status else { return };
+        let (Some(c), Some(l)) = (s.car(self.here().1), s.lot(lot)) else {
+            return;
+        };
+        let Some(m) = self.moves.iter().flatten().find(|m| m.lot == lot) else {
+            return;
+        };
+        let Some(to) = m.spaces.get(space) else {
+            return;
+        };
+        let mut detail = t(
+            "From {lot}, {space}, to {to}, {place}. That's where it's kept from now on.",
+            &[
+                ("lot", &c.lot_name),
+                ("space", &c.space_name()),
+                ("to", &l.name),
+                ("place", &to.name),
+            ],
+        );
+        if let Some(d) = s.driver.as_ref().filter(|_| m.free) {
+            detail.push(' ');
+            detail += &t("It's one of {name}'s free runs.", &[("name", &d.name)]);
+        }
+        let sheet = Sheet {
+            kicker: t("Move vehicle", &[]),
+            title: t("Move the {car}?", &[("car", &c.title)]),
+            detail,
+            amount: Some(m.cost()),
+            yes: t("Move it", &[]),
+            danger: false,
+            extra: None,
+            deal: Deal {
+                call: MOVE,
+                args: vec![
+                    c.id.clone(),
+                    m.lot.clone().into(),
+                    to.number.clone(),
+                    m.total.clone(),
+                    m.free.into(),
+                ],
+                done: Some(t(
+                    "{car} is now kept at {lot}.",
+                    &[("car", &c.title), ("lot", &l.name)],
+                )),
+                note: Some(t("Vehicle moved.", &[])),
+            },
+        };
+        self.ask(sheet, fonts);
+    }
+
     fn add_scuba(&mut self, fonts: &Fonts) {
         let Some(s) = &self.status else { return };
         let Some(c) = s.car(self.here().1) else {
@@ -1087,7 +1412,18 @@ impl App {
                     if sale == 1 { "" } else { "s" }
                 ))
             }
-            Some(Screen::Lot) => Some("My Lot".to_owned()),
+            Some(Screen::Lot) => {
+                let sale = s
+                    .and_then(|s| s.lot(self.here().1))
+                    .is_some_and(|l| !l.owned);
+                Some(if sale { "For Sale" } else { "My Lot" }.to_owned())
+            }
+            Some(Screen::All) => Some(match s.map_or(0, |s| s.cars.len()) {
+                1 => t("1 Vehicle", &[]),
+                n => t("{n} Vehicles", &[("n", &n.to_string())]),
+            }),
+            Some(Screen::Move) => Some(t("Move To", &[])),
+            Some(Screen::MoveTo) => Some(t("Pick a Space", &[])),
             Some(Screen::Car) => Some("My Vehicle".to_owned()),
             Some(Screen::Spend) => Some("Spending".to_owned()),
             Some(Screen::Thread) => Some("Messages".to_owned()),
@@ -1101,9 +1437,9 @@ impl App {
 /// Why a registration costs what it does, for the vehicles where that isn't plain.
 fn fee_reason(o: &Offer) -> String {
     if let Some((feet, per_foot)) = o.boat {
-        let (feet, per_foot) = (number(feet), number(per_foot));
+        let (feet, per_foot) = (number(feet), dollars(per_foot));
         return format!(
-            " The state doesn't register boats, so Marv documents it his way: ${per_foot} a foot, {feet} ft."
+            " The state doesn't register boats, so Marv documents it his way: {per_foot} a foot, {feet} ft."
         );
     }
     if let Some(label) = &o.armed {

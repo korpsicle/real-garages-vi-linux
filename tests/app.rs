@@ -51,7 +51,7 @@ impl Phone {
                     );
                     match name.as_str() {
                         "ssr.status" => self.reply(id, true, self.status.clone()),
-                        "ssr.version" => self.reply(id, true, "0.23.1".into()),
+                        "ssr.version" => self.reply(id, true, "0.30.1".into()),
                         _ => self.calls.push((id, name, m["args"].clone())),
                     }
                 }
@@ -127,9 +127,10 @@ fn pack(v: &Value) -> Value {
 fn lots() -> Value {
     json!([
         {"id": "ocean", "name": "Ocean Beach Lot", "area": "Ocean Beach", "price": 85000, "owned": true, "slots": 4,
-         "used": 3, "distance": 240, "blurb": "Four spaces behind the strip, a short walk from the sand."},
+         "used": 3, "distance": 240, "sizes": "up to large",
+         "blurb": "Four spaces behind the strip, a short walk from the sand."},
         {"id": "marina", "name": "Portwatch Marina", "area": "Port Gellhorn", "price": 140000, "owned": true, "slots": 2,
-         "used": 1, "distance": 9800, "water": true, "max_ft": 62},
+         "used": 1, "distance": 9800, "water": true, "max_ft": 62, "names": ["Slip 1", "Slip 2"]},
         {"id": "field", "name": "Grassrivers Airfield", "area": "Grassrivers", "price": 450000, "owned": false,
          "slots": 2, "used": 0, "distance": 31000, "air": "hangar", "names": ["Hangar", "Pad"],
          "spaces_text": "1 Aircraft Stand and 1 Helipad", "blurb": "Room for a plane and a helicopter."},
@@ -240,7 +241,7 @@ fn cars() -> Value {
 
 fn status() -> Value {
     json!({
-        "open": true, "version": "0.23.1", "llc": true, "llc_fee": 25000, "scuba_price": 1500, "keep": 2, "bank": 1234567, "cash": 500, "packed": true,
+        "open": true, "version": "0.30.1", "llc": true, "llc_fee": 25000, "scuba_price": 1500, "keep": 2, "bank": 1234567, "cash": 500, "packed": true,
         "lots": pack(&lots()), "cars": pack(&cars()), "car_fields": car_fields(), "sends": {"car": "Valiant Tempesta"},
         "unread": 1, "notes": ["Dominator parked at Ocean Beach Lot", "bought Ocean Beach Lot"],
         "messages": pack(&json!([
@@ -837,4 +838,256 @@ fn adding_scuba_gear_from_a_boats_page() {
     assert_eq!(p.app.focus(), Some("car/gps"));
     p.press("down");
     assert_eq!(p.app.focus(), Some("car/cancel"), "hidden while wrecked");
+}
+
+/// Two more parked on the marina's lot than Home lists by itself, and one out.
+fn many_cars() -> Value {
+    let base = cars()[0].clone();
+    let car = |id: u32, title: &str, category: &str, lot: &str, slot: u32| {
+        let mut c = base.clone();
+        c[0] = id.into();
+        c[1] = title.into();
+        c[2] = category.into();
+        c[8] = lot.into();
+        c[9] = slot.into();
+        c[10] = format!("Space {slot}").into();
+        c
+    };
+    let mut out = car(12, "Vapid 9", "Muscle", "ocean", 2);
+    out[4] = false.into();
+    out[5] = "out".into();
+    out[6] = 900.into();
+    json!([
+        car(10, "Vapid 10", "Muscle", "ocean", 1),
+        car(11, "9F Cabrio", "Sports", "ocean", 3),
+        out,
+        car(13, "Bravado Banshee", "Sports", "marina", 2),
+        car(14, "Annis Elegy", "Sports", "marina", 1),
+        car(15, "BF Club", "", "ocean", 4),
+    ])
+}
+
+#[test]
+fn a_big_collection_is_sorted_on_a_page_of_its_own() {
+    let mut p = Phone::new(with(json!({"cars": pack(&many_cars()), "current": null})));
+    assert_eq!(
+        p.app.focus(),
+        Some("home/car/12"),
+        "only the one that's out"
+    );
+    p.press("down");
+    assert_eq!(p.app.focus(), Some("home/lot/ocean"));
+    p.shot("home_many");
+    p.press("down");
+    assert_eq!(p.app.focus(), Some("home/all"));
+    p.press("a");
+    assert_eq!(
+        (p.app.screen(), p.app.focus()),
+        (Some(Screen::All), Some("all/car/10")),
+        "the first vehicle, not the sorting"
+    );
+    p.shot("all_lot");
+    // left and right go from lot to lot, left to the top of this one first
+    p.press("right");
+    assert_eq!(p.app.focus(), Some("all/car/14"));
+    p.press("down");
+    assert_eq!(p.app.focus(), Some("all/car/13"));
+    p.press("left");
+    assert_eq!(p.app.focus(), Some("all/car/14"));
+    p.press("left");
+    assert_eq!(p.app.focus(), Some("all/car/10"));
+    p.press("left");
+    assert_eq!(p.app.focus(), Some("all/car/10"), "nothing before it");
+    // up enters the sorting at what's chosen
+    p.press("up");
+    assert_eq!(p.app.focus(), Some("all/sort/lot"));
+    p.press("right a");
+    assert_eq!(p.app.focus(), Some("all/sort/name"));
+    p.shot("all_name");
+    let order: Vec<String> = (0..6)
+        .map(|_| {
+            p.press("down");
+            p.app.focus().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [11, 14, 15, 13, 12, 10].map(|id| format!("all/car/{id}")),
+        "numbers first, then A, B, B, and Vapid 9 before Vapid 10"
+    );
+    p.press(&"up ".repeat(6));
+    assert_eq!(p.app.focus(), Some("all/sort/name"));
+    p.press("right a down");
+    assert_eq!(p.app.focus(), Some("all/car/12"), "Muscle first");
+    p.shot("all_type");
+    p.press("up right a down");
+    assert_eq!(p.app.focus(), Some("all/car/15"));
+    p.shot("all_new");
+    // the sorting stays while the app is open, and back finds the vehicle again
+    p.press("a b");
+    assert_eq!(
+        (p.app.screen(), p.app.focus()),
+        (Some(Screen::All), Some("all/car/15"))
+    );
+    p.press("b a");
+    assert_eq!(p.app.focus(), Some("all/car/15"));
+
+    let mut all = many_cars();
+    all[2][4] = true.into();
+    all[2][5] = "parked".into();
+    let mut p = Phone::new(with(json!({"cars": pack(&all), "current": null})));
+    assert_eq!(p.app.focus(), Some("home/lot/ocean"));
+    p.shot("home_all_parked");
+}
+
+#[test]
+fn lots_are_side_by_side() {
+    let mut all = lots();
+    for lot in all.as_array_mut().unwrap() {
+        lot["owned"] = true.into();
+    }
+    let mut p = Phone::new(with(json!({"lots": pack(&all)})));
+    p.down_to("home/lot/ocean");
+    let row = p.app.scroll();
+    p.press("right right");
+    assert_eq!(p.app.focus(), Some("home/lot/field"));
+    p.shot("home_lots");
+    p.press("right right right");
+    assert_eq!(p.app.focus(), Some("home/lot/keys"), "the last one");
+    assert_eq!(p.app.scroll(), row, "the page itself stays");
+    p.press("left down");
+    assert_eq!(p.app.focus(), Some("home/market"), "down leaves the row");
+    p.press("up");
+    assert_eq!(p.app.focus(), Some("home/lot/field"), "back where it was");
+    p.press("a b");
+    assert_eq!(p.app.focus(), Some("home/lot/field"));
+}
+
+#[test]
+fn vehicles_that_come_ahead_of_their_status() {
+    let event = |at: &str, i: u32, text: Value| json!({"t": "event", "name": "ssr.cars", "v": {"at": at, "i": i, "of": 2, "text": text}});
+    let text = cars().to_string();
+    let half = text.len() / 2;
+    let mut s = with(json!({"cars": null, "cars_at": "5-1", "cars_of": 2, "current": null}));
+    let mut p = Phone::new(s.clone());
+    assert_eq!(p.app.screen(), None, "it waits for them");
+    for (i, part) in [(2, &text[half..]), (1, &text[..half])] {
+        let m = event("5-1", i, json!([part]));
+        p.app.message(p.now, &m, &p.canvas.fonts);
+    }
+    assert_eq!(p.app.focus(), Some("home/car/3"));
+    // the next ones, in time for their status
+    let mut fewer = cars();
+    fewer.as_array_mut().unwrap().truncate(1);
+    for (i, part) in [(1, fewer.to_string()), (2, String::new())] {
+        let m = event("5-2", i, json!([part]));
+        p.app.message(p.now, &m, &p.canvas.fonts);
+    }
+    s["cars_at"] = "5-2".into();
+    p.status = s;
+    p.pass(1.6);
+    assert_eq!(p.app.focus(), Some("home/car/1"));
+}
+
+fn moves() -> Value {
+    json!([
+        {"lot": "marina", "here": false, "miles": 5.9, "total": 900, "free": false,
+         "spaces": [{"i": 2, "name": "Slip 2"}]},
+        {"lot": "ocean", "here": true, "miles": 0, "total": 0, "free": false,
+         "spaces": [{"i": 2, "name": "Space 2"}, {"i": 3, "name": "Space 3"}]},
+    ])
+}
+
+#[test]
+fn moving_to_another_space() {
+    let mut p = Phone::new(status());
+    p.down_to("home/car/1");
+    p.press("a");
+    p.down_to("car/move");
+    p.shot("car_move");
+    p.press("a");
+    assert_eq!((p.app.screen(), p.app.focus()), (Some(Screen::Move), None));
+    let (id, name, args) = p.call();
+    assert_eq!((name.as_str(), &args), ("ssr.moves", &json!([1])));
+    p.pass(2.0);
+    assert!(p.calls.is_empty(), "asked once");
+    p.reply(id, true, pack(&moves()));
+    assert_eq!(p.app.focus(), Some("move/marina"));
+    p.shot("move");
+    // one space it fits: asked at once
+    p.press("a");
+    let sheet = p.app.asking().unwrap();
+    assert_eq!(sheet.title, "Move the Vapid Dominator?");
+    assert_eq!(
+        sheet.detail,
+        "From Ocean Beach Lot, Space 1, to Portwatch Marina, Slip 2. That's where it's kept from now on."
+    );
+    assert_eq!(sheet.shown_amount(), Some(900.0));
+    p.shot("move_sheet");
+    p.press("b down a");
+    assert_eq!(
+        (p.app.screen(), p.app.focus()),
+        (Some(Screen::MoveTo), Some("moveto/0"))
+    );
+    p.shot("move_to");
+    p.press("down a a");
+    let (id, name, args) = p.call();
+    assert_eq!(
+        (name.as_str(), &args),
+        ("ssr.move", &json!([1, "ocean", 3, 0, false]))
+    );
+    // refused: it says so and asks anew where it can go
+    p.reply(id, false, "Something's parked on Space 3.".into());
+    assert_eq!(p.app.toast(), Some("Something's parked on Space 3."));
+    let (id, name, _) = p.call();
+    assert_eq!(name, "ssr.moves");
+    p.reply(id, true, pack(&moves()));
+    assert_eq!(p.app.screen(), Some(Screen::MoveTo));
+    p.press("a a");
+    let (id, ..) = p.call();
+    let mut all = cars();
+    all[0][9] = 3.into();
+    all[0][10] = "Space 3".into();
+    p.status = with(json!({"cars": pack(&all)}));
+    p.reply(id, true, p.status.clone());
+    assert_eq!(
+        (p.app.screen(), p.app.focus()),
+        (Some(Screen::Car), Some("car/move")),
+        "back on its page"
+    );
+    assert_eq!(
+        p.app.toast(),
+        Some("Vapid Dominator is now kept at Ocean Beach Lot.")
+    );
+    let (_, name, args) = p.call();
+    assert_eq!(
+        (name.as_str(), &args),
+        ("notify", &json!(["Vehicle moved."]))
+    );
+    p.press("b");
+    assert_eq!(p.app.screen(), Some(Screen::Home));
+
+    // nowhere to go, no answer, and a vehicle that's driven off meanwhile
+    p.press("a a");
+    p.calls.clear();
+    let mut p = Phone::new(status());
+    p.down_to("home/car/1");
+    p.press("a");
+    p.down_to("car/move");
+    p.press("a");
+    let (id, ..) = p.call();
+    p.reply(id, true, json!([]));
+    p.shot("move_none");
+    p.press("b a");
+    let (id, ..) = p.call();
+    p.reply(id, false, "No such vehicle.".into());
+    assert_eq!(p.app.screen(), Some(Screen::Car));
+    p.press("a");
+    p.call();
+    let mut all = cars();
+    all[0][5] = "with_you".into();
+    all[0][4] = false.into();
+    p.status = with(json!({"cars": pack(&all)}));
+    p.pass(1.6);
+    assert_eq!(p.app.screen(), Some(Screen::Car));
 }
