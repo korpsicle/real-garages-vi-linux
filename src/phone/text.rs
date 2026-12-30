@@ -1,24 +1,7 @@
 //! The page's wording: amounts, distances, and what a vehicle or a lot is doing.
 
 use super::status::{Car, Destination, Lot, Offer};
-
-/// `english` with its {names} filled in.
-pub fn t(english: &str, args: &[(&str, &str)]) -> String {
-    let mut out = String::with_capacity(english.len());
-    let mut rest = english;
-    while let Some(open) = rest.find('{') {
-        out.push_str(&rest[..open]);
-        rest = &rest[open..];
-        let Some(close) = rest.find('}') else { break };
-        match args.iter().find(|(name, _)| *name == &rest[1..close]) {
-            Some((_, value)) => out.push_str(value),
-            None => out.push_str(&rest[..=close]),
-        }
-        rest = &rest[close + 1..];
-    }
-    out.push_str(rest);
-    out
-}
+use super::words::{t, tr};
 
 /// A number as JavaScript writes it: no point on a whole one.
 pub fn number(n: f64) -> String {
@@ -49,23 +32,23 @@ pub fn dollars(n: f64) -> String {
 }
 
 pub fn price(n: f64) -> String {
-    if n == 0.0 {
-        "Free".to_owned()
-    } else {
-        dollars(n)
-    }
+    if n == 0.0 { tr("Free") } else { dollars(n) }
 }
 
 /// Distances as the title's map shows them: feet up close, miles further out.
 pub fn imperial(m: f64) -> String {
     let (ft, mi) = (m * 3.28084, m / 1609.344);
     if mi < 0.1 {
-        format!("{} ft", number((ft / 10.0).round() * 10.0))
+        feet((ft / 10.0).round() * 10.0)
     } else if mi < 10.0 {
-        format!("{mi:.1} mi")
+        t("{n} mi", &[("n", &format!("{mi:.1}"))])
     } else {
-        format!("{mi:.0} mi")
+        t("{n} mi", &[("n", &format!("{mi:.0}"))])
     }
+}
+
+fn feet(n: f64) -> String {
+    t("{n} ft", &[("n", &number(n))])
 }
 
 /// The parts that aren't empty, with a dot between.
@@ -159,7 +142,7 @@ pub fn spaces_line(l: &Lot) -> String {
 pub fn to_where(to: &Destination, lot: &Lot) -> String {
     let u = unit(Some(lot));
     let way = if to.here {
-        t("Its lot now", &[])
+        tr("Its lot now")
     } else {
         t(
             "{away} from there",
@@ -209,13 +192,13 @@ pub fn by_name(a: &str, b: &str) -> std::cmp::Ordering {
 pub fn size_line(o: &Offer) -> String {
     match (&o.armed, &o.boat, &o.air) {
         (Some(label), _, air) => {
-            format!("{label}, {} ft", number(air.as_ref().map_or(0.0, |a| a.1)))
+            format!("{label}, {}", feet(air.as_ref().map_or(0.0, |a| a.1)))
         }
-        (None, Some(boat), _) => format!("Boat, {} ft", number(boat.0)),
-        (None, None, Some(air)) => format!("{}, {} ft", air.0, number(air.1)),
+        (None, Some(boat), _) => format!("{}, {}", tr("Boat"), feet(boat.0)),
+        (None, None, Some(air)) => format!("{}, {}", air.0, feet(air.1)),
         _ => match &o.size {
-            Some(size) => format!("{}, {size}", o.category),
-            None => o.category.clone(),
+            Some(size) => format!("{}, {size}", tr(&o.category)),
+            None => tr(&o.category),
         },
     }
 }
@@ -254,8 +237,8 @@ impl Car {
         }
     }
 
-    pub fn state_name(&self) -> &'static str {
-        match self.shown_state() {
+    pub fn state_name(&self) -> String {
+        tr(match self.shown_state() {
             "coming" => "On its way",
             "parked" => "Parked",
             "with_you" => "With you",
@@ -263,7 +246,7 @@ impl Car {
             "home" => "Going home",
             "delivered" => "Delivered",
             _ => "Out",
-        }
+        })
     }
 
     pub fn space_name(&self) -> String {
@@ -275,24 +258,25 @@ impl Car {
     pub fn line(&self) -> String {
         if let Some(s) = self.coming {
             return if s > 0.0 {
-                format!("Arriving in {} s", number(s))
+                t("Arriving in {n} s", &[("n", &number(s))])
             } else {
-                "Arriving any moment".to_owned()
+                tr("Arriving any moment")
             };
         }
         let away = self.away.map(imperial);
+        let from_you = |english: &str, d: &str| t(english, &[("away", d)]);
         match (self.state.as_str(), away) {
-            ("delivered", Some(d)) => format!("Delivered · {d} from you"),
-            ("delivered", None) => "Delivered near you".to_owned(),
+            ("delivered", Some(d)) => from_you("Delivered · {away} from you", &d),
+            ("delivered", None) => tr("Delivered near you"),
             ("parked", _) => {
                 format!("{} · {}", self.lot_name, self.space_name())
             }
-            ("with_you", _) => "Out with you".to_owned(),
-            ("wrecked", Some(d)) => format!("Wrecked, {d} from you"),
-            ("wrecked", None) => "Wrecked".to_owned(),
-            ("home", _) => format!("On its way back to {}", self.lot_name),
-            (_, Some(d)) => format!("Left {d} from you"),
-            (_, None) => "Out · last seen with you".to_owned(),
+            ("with_you", _) => tr("Out with you"),
+            ("wrecked", Some(d)) => from_you("Wrecked, {away} from you", &d),
+            ("wrecked", None) => tr("Wrecked"),
+            ("home", _) => t("On its way back to {lot}", &[("lot", &self.lot_name)]),
+            (_, Some(d)) => from_you("Left {away} from you", &d),
+            (_, None) => tr("Out · last seen with you"),
         }
     }
 
@@ -311,16 +295,17 @@ impl Car {
     /// The line under a vehicle's facts.
     pub fn hint(&self, keep: f64) -> String {
         if self.coming.is_some() {
-            return if self.boat {
+            return tr(if self.boat {
                 "Sunshine is bringing it round by water, as close as it can get to you. It'll be marked on your map."
             } else {
                 "Sunshine is bringing it to a road near you. It'll be marked on your map."
-            }
-            .to_owned();
+            });
         }
-        match self.state.as_str() {
+        tr(match self.state.as_str() {
             "delivered" => "Waiting for you nearby, marked on your map.",
-            "parked" if self.air => "Waiting where you left it. Sunshine doesn't deliver aircraft: you fly it out.",
+            "parked" if self.air => {
+                "Waiting where you left it. Sunshine doesn't deliver aircraft: you fly it out."
+            }
             "parked" => "Waiting on its space. Get in and drive it away whenever you like.",
             "with_you" if self.air => {
                 "Set it down on a free spot at its helipad or hangar to put it away, or leave it anywhere: it stays there, marked on your map."
@@ -328,35 +313,36 @@ impl Car {
             "with_you" => {
                 "Bring it back to a free space at your lot to park it, or leave it anywhere: it stays there, marked on your map."
             }
-            "out" if self.boat || self.air || self.is_bike() => {
-                let what = match self.icon() {
-                    "boat" => "boat",
-                    "heli" => "helicopter",
-                    "plane" => "plane",
-                    _ => "motorcycle",
-                };
-                let extra = if self.air {
-                    " Sunshine doesn't deliver aircraft."
-                } else {
-                    ""
-                };
-                return format!("It stays where you left it, marked on your map, until you use another {what} of yours.{extra}");
-            }
+            "out" if self.boat || self.air || self.is_bike() => match self.icon() {
+                "boat" => {
+                    "It stays where you left it, marked on your map, until you use another boat of yours."
+                }
+                "heli" => {
+                    "It stays where you left it, marked on your map, until you use another helicopter of yours. Sunshine doesn't deliver aircraft."
+                }
+                "plane" => {
+                    "It stays where you left it, marked on your map, until you use another plane of yours. Sunshine doesn't deliver aircraft."
+                }
+                _ => {
+                    "It stays where you left it, marked on your map, until you use another motorcycle of yours."
+                }
+            },
             "out" => {
-                return format!(
-                    "It stays where you left it, marked on your map. Sunshine leaves {} cars out: one more, and the one you haven't used the longest goes back to its space.",
-                    number(keep)
+                return t(
+                    "It stays where you left it, marked on your map. Sunshine leaves {n} cars out: one more, and the one you haven't used the longest goes back to its space.",
+                    &[("n", &number(keep))],
                 );
             }
             "home" => "Sunshine is bringing it back to its space.",
             "wrecked" if self.quote.action.as_deref() == Some("replace") => {
                 "Sunshine can replace it right here, with its paint and parts."
             }
-            "wrecked" if self.air => "Sunshine can rebuild it, with its paint and parts, and put it back on its space.",
+            "wrecked" if self.air => {
+                "Sunshine can rebuild it, with its paint and parts, and put it back on its space."
+            }
             "wrecked" => "Have it delivered: it comes back rebuilt, with its paint and parts.",
             _ => "",
-        }
-        .to_owned()
+        })
     }
 }
 
@@ -447,7 +433,6 @@ mod tests {
             ..Offer::default()
         };
         assert_eq!(size_line(&truck), "Commercial, oversize");
-        assert_eq!(t("{n} of {what}", &[("n", "{what}")]), "{what} of {what}");
     }
 
     #[test]

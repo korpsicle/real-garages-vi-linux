@@ -3,13 +3,15 @@
 //! Times are seconds on any steady clock.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
 use super::canvas::{Canvas, Fonts, Op, PAGE_H, PAGE_W, Rect};
 use super::status::{Destination, Offer, Parcel, Status};
-use super::text::{dollars, number, price, spaces_line, t};
+use super::text::{dollars, number, price, spaces_line};
 use super::view::{self, Extra, HEADER, Item, LANE_EDGE, Page, Sort};
+use super::words::{self, Words, t, tr};
 
 pub const VERSION: &str = "0.30.1";
 const NAME: &str = "korpsicle/real-garages-vi";
@@ -181,6 +183,9 @@ pub struct App {
     new_messages: HashSet<String>,
     /// The vehicles, which come ahead of their status, and a status that was here before all of them.
     parcel: Parcel,
+    /// The app's own folder, with the other languages' words, and the language it speaks now.
+    folder: PathBuf,
+    lang: String,
     held: Option<Value>,
     sort: Sort,
     /// Where the vehicle on the Move page can go, and what was asked for that.
@@ -193,7 +198,9 @@ pub struct App {
 
 impl App {
     /// `first_call`: the number its first call gets, so that a late answer to the app's last run isn't taken for one.
-    pub fn new(now: f64, first_call: u64) -> Self {
+    /// `folder`: where the app's own files are.
+    pub fn new(now: f64, first_call: u64, folder: PathBuf) -> Self {
+        words::speak(Words::new());
         let mut app = Self {
             route: vec!["home".to_owned()],
             status: None,
@@ -218,6 +225,8 @@ impl App {
             about: format!("{NAME} v{VERSION}"),
             new_messages: HashSet::new(),
             parcel: Parcel::default(),
+            folder,
+            lang: "en".to_owned(),
             held: None,
             sort: Sort::Lot,
             moves: None,
@@ -310,8 +319,8 @@ impl App {
                 let about = format!("{NAME} v{VERSION}");
                 self.about = match answer {
                     Ok(Value::String(v)) if v == VERSION => about,
-                    Ok(Value::String(v)) => format!("{about} · script v{v}"),
-                    _ => format!("{about} · script not running"),
+                    Ok(Value::String(v)) => format!("{about} · {}", t("script v{n}", &[("n", &v)])),
+                    _ => format!("{about} · {}", tr("script not running")),
                 };
                 self.refresh(now, fonts);
             }
@@ -375,6 +384,27 @@ impl App {
         self.moves_asked = None;
     }
 
+    /// Says everything in the script's language from here on.
+    fn speak(&mut self) {
+        let Some(code) = self.status.as_ref().map(|s| s.lang.as_str()) else {
+            return;
+        };
+        if code.is_empty() || code == self.lang {
+            return;
+        }
+        self.lang = code.to_owned();
+        let words = if code == "en" {
+            Ok(Words::new())
+        } else {
+            words::load(&self.folder, code)
+        };
+        words::speak(words.unwrap_or_else(|why| {
+            self.logs.push(why);
+            Words::new()
+        }));
+        self.stale = true;
+    }
+
     fn take(&mut self, now: f64, v: &Value, fonts: &Fonts) -> Result<(), String> {
         self.held = None;
         let Some(whole) = self.parcel.fill(v) else {
@@ -382,6 +412,7 @@ impl App {
             return Ok(());
         };
         self.status = Status::read(&whole)?;
+        self.speak();
         self.answered = true;
         self.refresh(now, fonts);
         Ok(())
@@ -985,6 +1016,16 @@ impl App {
                     },
                 );
             }
+            ("settings", choice) if choice.starts_with("lang-") => {
+                self.deal(
+                    now,
+                    Deal {
+                        call: "ssr.set_language",
+                        args: vec![choice["lang-".len()..].into()],
+                        ..Deal::default()
+                    },
+                );
+            }
             ("mail", id) => {
                 let messages = self.status.iter().flat_map(|s| &s.messages);
                 match messages
@@ -1006,18 +1047,18 @@ impl App {
         let Some(s) = &self.status else { return };
         let sheet = Sheet {
             kicker: "Tolliver & Associates".to_owned(),
-            title: "Form Sunshine Storage & Registry LLC?".to_owned(),
-            detail: "A one-time fee for the paperwork.".to_owned(),
+            title: tr("Form Sunshine Storage & Registry LLC?"),
+            detail: tr("A one-time fee for the paperwork."),
             amount: Some(s.llc_fee),
-            yes: "Pay Marv".to_owned(),
+            yes: tr("Pay Marv"),
             danger: false,
             extra: None,
             deal: Deal {
                 call: "ssr.form_llc",
-                done: Some(
-                    "Paperwork's filed. Sunshine Storage & Registry is in business.".to_owned(),
-                ),
-                note: Some("Sunshine is in business.".to_owned()),
+                done: Some(tr(
+                    "Paperwork's filed. Sunshine Storage & Registry is in business.",
+                )),
+                note: Some(tr("Sunshine is in business.")),
                 ..Deal::default()
             },
         };
@@ -1041,39 +1082,38 @@ impl App {
             "Registered. Leave it on a free space at the lot to park it."
         };
         let extra = o.scuba.as_ref().map(|scuba| SheetExtra {
-            title: format!("Add scuba gear, {}", price(scuba.price)),
-            detail: format!(
-                "On deck, ready to dive.{}",
+            title: t("Add scuba gear, {price}", &[("price", &price(scuba.price))]),
+            detail: sentences(&[
+                tr("On deck, ready to dive."),
                 if scuba.swaps {
-                    " Replaces the cargo on board now."
+                    tr("Replaces the cargo on board now.")
                 } else {
-                    ""
-                }
-            ),
+                    String::new()
+                },
+            ]),
             amount: scuba.price,
             checked: false,
             deal: Deal {
                 call: "ssr.register",
                 args: vec!["scuba".into()],
-                done: Some(
-                    "Registered, with scuba gear on deck. Tie it up in a free slip to keep it there."
-                        .to_owned(),
-                ),
-                note: Some("Registered.".to_owned()),
+                done: Some(tr(
+                    "Registered, with scuba gear on deck. Tie it up in a free slip to keep it there.",
+                )),
+                note: Some(tr("Registered.")),
             },
         });
         let sheet = Sheet {
-            kicker: "Sunshine Registry".to_owned(),
-            title: format!("Register the {}?", o.title),
-            detail: format!("It's kept at {}.{}", o.lot, fee_reason(o)),
+            kicker: tr("Sunshine Registry"),
+            title: t("Register the {car}?", &[("car", &o.title)]),
+            detail: sentences(&[t("It's kept at {lot}.", &[("lot", &o.lot)]), fee_reason(o)]),
             amount: Some(o.fee.unwrap_or(0.0)),
-            yes: "Pay & Register".to_owned(),
+            yes: tr("Pay & Register"),
             danger: false,
             extra,
             deal: Deal {
                 call: "ssr.register",
-                done: Some(done.to_owned()),
-                note: Some("Registered.".to_owned()),
+                done: Some(tr(done)),
+                note: Some(tr("Registered.")),
                 ..Deal::default()
             },
         };
@@ -1090,28 +1130,30 @@ impl App {
             return;
         };
         let bring = match l.air.as_deref() {
-            _ if l.water => "Bring a boat there",
-            Some("hangar") => "Bring a plane or helicopter there",
-            Some("helipad") => "Land a helicopter there",
-            _ if l.pad => "Drive a vehicle or fly a helicopter there",
-            _ => "Drive a vehicle there",
+            _ if l.water => "You own {lot}. Bring a boat there to register it.",
+            Some("hangar") => "You own {lot}. Bring a plane or helicopter there to register it.",
+            Some("helipad") => "You own {lot}. Land a helicopter there to register it.",
+            _ if l.pad => {
+                "You own {lot}. Drive a vehicle or fly a helicopter there to register it."
+            }
+            _ => "You own {lot}. Drive a vehicle there to register it.",
         };
         let sheet = Sheet {
-            kicker: "Buy property".to_owned(),
+            kicker: tr("Buy property"),
             title: l.name.clone(),
-            detail: format!(
-                "{}, owned by Sunshine Storage & Registry LLC.",
-                spaces_line(l)
+            detail: t(
+                "{spaces}, owned by Sunshine Storage & Registry LLC.",
+                &[("spaces", &spaces_line(l))],
             ),
             amount: Some(l.price),
-            yes: "Buy".to_owned(),
+            yes: tr("Buy"),
             danger: false,
             extra: None,
             deal: Deal {
                 call: "ssr.buy_lot",
                 args: vec![l.id.clone().into()],
-                done: Some(format!("You own {}. {bring} to register it.", l.name)),
-                note: Some("Property bought.".to_owned()),
+                done: Some(t(bring, &[("lot", &l.name)])),
+                note: Some(tr("Property bought.")),
             },
         };
         self.ask(sheet, fonts);
@@ -1124,8 +1166,8 @@ impl App {
         let deal = Deal {
             call: "ssr.gps_lot",
             args: vec![l.id.clone().into()],
-            done: Some(format!("{} is set as your destination.", l.name)),
-            note: Some("Destination set.".to_owned()),
+            done: Some(t("{lot} is set as your destination.", &[("lot", &l.name)])),
+            note: Some(tr("Destination set.")),
         };
         self.deal(now, deal);
     }
@@ -1137,8 +1179,11 @@ impl App {
         let deal = Deal {
             call: "ssr.gps",
             args: vec![c.id.clone()],
-            done: Some(format!("Your {} is set as your destination.", c.title)),
-            note: Some("Destination set.".to_owned()),
+            done: Some(t(
+                "Your {car} is set as your destination.",
+                &[("car", &c.title)],
+            )),
+            note: Some(tr("Destination set.")),
         };
         self.deal(now, deal);
     }
@@ -1154,56 +1199,73 @@ impl App {
             args: vec![c.id.clone()],
             ..Deal::default()
         };
+        let car = |english: &str| t(english, &[("car", &c.title)]);
         let (kicker, title, detail, yes, deal) = match q.action.as_deref() {
             Some(action @ ("repair" | "replace")) => {
                 let (what, how, yes) = if action == "repair" {
-                    ("Repair", "Fixed right where it stands.", "Pay & Repair")
+                    (
+                        "Repair the {car}?",
+                        "Fixed right where it stands.",
+                        "Pay & Repair",
+                    )
                 } else {
                     let how =
                         "The wreck goes, and yours is back in its place with its paint and parts.";
-                    ("Replace", how, "Pay & Replace")
+                    ("Replace the {car}?", how, "Pay & Replace")
                 };
-                let title = format!("{what} the {}?", c.title);
-                ("Sunshine Repairs", title, how.to_owned(), yes, deal)
+                ("Sunshine Repairs", car(what), tr(how), yes, deal)
             }
             Some("rebuild") => {
-                let how = format!(
-                    "Back on its space at {}, with its paint and parts.",
-                    c.lot_name
+                let how = t(
+                    "Back on its space at {lot}, with its paint and parts.",
+                    &[("lot", &c.lot_name)],
                 );
                 let deal = Deal {
-                    done: Some(format!("Your {} is back on its space.", c.title)),
-                    note: Some("Rebuilt.".to_owned()),
+                    done: Some(car("Your {car} is back on its space.")),
+                    note: Some(tr("Rebuilt.")),
                     ..deal
                 };
                 (
                     "Sunshine Repairs",
-                    format!("Rebuild the {}?", c.title),
+                    car("Rebuild the {car}?"),
                     how,
                     "Pay & Rebuild",
                     deal,
                 )
             }
             _ => {
-                let mut how = format!("Delivery {} ({} mi)", price(q.delivery), number(q.miles));
-                if q.repair > 0.0 {
-                    how += &format!(" + repairs {}", dollars(q.repair));
-                }
-                how += ". Brought to a road near you and marked on your map.";
+                let bill = if q.repair > 0.0 {
+                    "Delivery {price} ({n} mi) + repairs {repairs}."
+                } else {
+                    "Delivery {price} ({n} mi)."
+                };
+                let bill = t(
+                    bill,
+                    &[
+                        ("price", &price(q.delivery)),
+                        ("n", &number(q.miles)),
+                        ("repairs", &dollars(q.repair)),
+                    ],
+                );
                 let back = c.sends.as_deref().map_or_else(String::new, |other| {
-                    format!(" Your {other} goes back to its space.")
+                    t("Your {car} goes back to its space.", &[("car", other)])
                 });
-                how += &back;
                 let (done, note) = match s.driver.as_ref().filter(|_| q.free) {
                     Some(d) => (
-                        format!("{} is bringing your {}.{back}", d.name, c.title),
-                        format!("{} is on the way.", d.name),
+                        t(
+                            "{name} is bringing your {car}.",
+                            &[("name", &d.name), ("car", &c.title)],
+                        ),
+                        t("{name} is on the way.", &[("name", &d.name)]),
                     ),
-                    None => (
-                        format!("Your {} is on its way.{back}", c.title),
-                        "Delivery on its way.".to_owned(),
-                    ),
+                    None => (car("Your {car} is on its way."), tr("Delivery on its way.")),
                 };
+                let done = sentences(&[done, back.clone()]);
+                let how = sentences(&[
+                    bill,
+                    tr("Brought to a road near you and marked on your map."),
+                    back,
+                ]);
                 let deal = Deal {
                     done: Some(done),
                     note: Some(note),
@@ -1211,7 +1273,7 @@ impl App {
                 };
                 (
                     "Sunshine Delivery",
-                    format!("Deliver the {}?", c.title),
+                    car("Deliver the {car}?"),
                     how,
                     "Pay & Deliver",
                     deal,
@@ -1223,11 +1285,11 @@ impl App {
             return;
         }
         let sheet = Sheet {
-            kicker: kicker.to_owned(),
+            kicker: tr(kicker),
             title,
             detail,
             amount: Some(q.total),
-            yes: yes.to_owned(),
+            yes: tr(yes),
             danger: false,
             extra: None,
             deal,
@@ -1265,11 +1327,11 @@ impl App {
             detail += &t("It's one of {name}'s free runs.", &[("name", &d.name)]);
         }
         let sheet = Sheet {
-            kicker: t("Move vehicle", &[]),
+            kicker: tr("Move vehicle"),
             title: t("Move the {car}?", &[("car", &c.title)]),
             detail,
             amount: Some(m.cost()),
-            yes: t("Move it", &[]),
+            yes: tr("Move it"),
             danger: false,
             extra: None,
             deal: Deal {
@@ -1285,7 +1347,7 @@ impl App {
                     "{car} is now kept at {lot}.",
                     &[("car", &c.title), ("lot", &l.name)],
                 )),
-                note: Some(t("Vehicle moved.", &[])),
+                note: Some(tr("Vehicle moved.")),
             },
         };
         self.ask(sheet, fonts);
@@ -1302,24 +1364,25 @@ impl App {
             _ => return,
         };
         let sheet = Sheet {
-            kicker: "Sunshine Marine".to_owned(),
-            title: format!("Scuba gear for the {}?", c.title),
-            detail: format!(
-                "On deck, ready to dive. You have to be at the boat.{}",
+            kicker: tr("Sunshine Marine"),
+            title: t("Scuba gear for the {car}?", &[("car", &c.title)]),
+            detail: sentences(&[
+                tr("On deck, ready to dive."),
+                tr("You have to be at the boat."),
                 if swap {
-                    " Replaces the cargo on board now."
+                    tr("Replaces the cargo on board now.")
                 } else {
-                    ""
-                }
-            ),
+                    String::new()
+                },
+            ]),
             amount: Some(s.scuba_price),
-            yes: "Pay & Add".to_owned(),
+            yes: tr("Pay & Add"),
             danger: false,
             extra: None,
             deal: Deal {
                 call: "ssr.add_scuba",
                 args: vec![c.id.clone()],
-                done: Some("Scuba gear is going on deck.".to_owned()),
+                done: Some(tr("Scuba gear is going on deck.")),
                 note: None,
             },
         };
@@ -1331,19 +1394,18 @@ impl App {
             return;
         };
         let sheet = Sheet {
-            kicker: "Cancel registration".to_owned(),
-            title: format!("Take the {} off the books?", c.title),
-            detail: "There's no refund. The vehicle stays where it is as an ordinary car."
-                .to_owned(),
+            kicker: tr("Cancel registration"),
+            title: t("Take the {car} off the books?", &[("car", &c.title)]),
+            detail: tr("There's no refund. The vehicle stays where it is as an ordinary car."),
             amount: None,
-            yes: "Cancel it".to_owned(),
+            yes: tr("Cancel it"),
             danger: true,
             extra: None,
             deal: Deal {
                 call: "ssr.unregister",
                 args: vec![c.id.clone()],
-                done: Some(format!("{} is off the books.", c.title)),
-                note: Some("Registration cancelled.".to_owned()),
+                done: Some(t("{car} is off the books.", &[("car", &c.title)])),
+                note: Some(tr("Registration cancelled.")),
             },
         };
         self.ask(sheet, fonts);
@@ -1358,17 +1420,17 @@ impl App {
         else {
             return;
         };
-        let done = format!("{} is on the payroll.", d.name);
+        let done = t("{name} is on the payroll.", &[("name", &d.name)]);
         let sheet = Sheet {
             kicker: "Tolliver & Associates".to_owned(),
-            title: format!("Put {} on retainer?", d.name),
-            detail: format!(
-                "Driver & mechanic: {} free deliveries a day, repaired on the way. Cars from crime scenes cleaned up \
+            title: t("Put {name} on retainer?", &[("name", &d.name)]),
+            detail: t(
+                "Driver & mechanic: {n} free deliveries a day, repaired on the way. Cars from crime scenes cleaned up \
                  before the tow truck.",
-                number(d.per_day)
+                &[("n", &number(d.per_day))],
             ),
             amount: Some(d.price),
-            yes: "Pay Marv".to_owned(),
+            yes: tr("Pay Marv"),
             danger: false,
             extra: None,
             deal: Deal {
@@ -1407,64 +1469,83 @@ impl App {
             Some(Screen::Letter) => Some("Tolliver & Associates".to_owned()),
             Some(Screen::Market) => {
                 let sale = s.map_or(0, |s| s.lots.iter().filter(|l| !l.owned).count());
-                Some(format!(
-                    "{sale} Lot{} for Sale",
-                    if sale == 1 { "" } else { "s" }
-                ))
+                Some(if sale == 1 {
+                    tr("1 Lot for Sale")
+                } else {
+                    t("{n} Lots for Sale", &[("n", &sale.to_string())])
+                })
             }
             Some(Screen::Lot) => {
                 let sale = s
                     .and_then(|s| s.lot(self.here().1))
                     .is_some_and(|l| !l.owned);
-                Some(if sale { "For Sale" } else { "My Lot" }.to_owned())
+                Some(tr(if sale { "For Sale" } else { "My Lot" }))
             }
             Some(Screen::All) => Some(match s.map_or(0, |s| s.cars.len()) {
-                1 => t("1 Vehicle", &[]),
+                1 => tr("1 Vehicle"),
                 n => t("{n} Vehicles", &[("n", &n.to_string())]),
             }),
-            Some(Screen::Move) => Some(t("Move To", &[])),
-            Some(Screen::MoveTo) => Some(t("Pick a Space", &[])),
-            Some(Screen::Car) => Some("My Vehicle".to_owned()),
-            Some(Screen::Spend) => Some("Spending".to_owned()),
-            Some(Screen::Thread) => Some("Messages".to_owned()),
-            Some(Screen::Settings) => Some("Settings".to_owned()),
-            Some(Screen::Tools) => Some("About".to_owned()),
+            Some(Screen::Move) => Some(tr("Move To")),
+            Some(Screen::MoveTo) => Some(tr("Pick a Space")),
+            Some(Screen::Car) => Some(tr("My Vehicle")),
+            Some(Screen::Spend) => Some(tr("Spending")),
+            Some(Screen::Thread) => Some(tr("Messages")),
+            Some(Screen::Settings) => Some(tr("Settings")),
+            Some(Screen::Tools) => Some(tr("About")),
         };
         view::header(fonts, title.as_deref(), self.bank())
     }
 }
 
+/// Whole sentences after each other; empty ones leave no gap.
+fn sentences(parts: &[String]) -> String {
+    let said: Vec<&str> = parts
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !p.is_empty())
+        .collect();
+    said.join(" ")
+}
+
 /// Why a registration costs what it does, for the vehicles where that isn't plain.
 fn fee_reason(o: &Offer) -> String {
+    let by_foot = |english: &str, feet: f64, per_foot: f64| {
+        let (price, n) = (dollars(per_foot), number(feet));
+        t(english, &[("price", &price), ("n", &n)])
+    };
     if let Some((feet, per_foot)) = o.boat {
-        let (feet, per_foot) = (number(feet), dollars(per_foot));
-        return format!(
-            " The state doesn't register boats, so Marv documents it his way: {per_foot} a foot, {feet} ft."
+        return by_foot(
+            "The state doesn't register boats, so Marv documents it his way: {price} a foot, {n} ft.",
+            feet,
+            per_foot,
         );
     }
+    let grounded = tr("Sunshine doesn't deliver aircraft.");
     if let Some(label) = &o.armed {
-        return format!(
-            " That's a {}. Marv doesn't charge by the foot for something that shoots back: this is what it costs to \
-             keep it off every list in the country. Sunshine doesn't deliver aircraft.",
-            label.to_lowercase()
+        let why = t(
+            "That's a {what}. Marv doesn't charge by the foot for something that shoots back: this is what it costs to \
+             keep it off every list in the country.",
+            &[("what", &label.to_lowercase())],
         );
+        return sentences(&[why, grounded]);
     }
     if let Some((_, feet, per_foot)) = &o.air {
-        let triple = if o.off_books {
-            " Military hardware goes on the books at triple."
-        } else {
-            ""
-        };
-        return format!(
-            " Marv files aircraft his way, by size: {} a foot, {} ft.{triple} Sunshine doesn't deliver aircraft.",
-            dollars(*per_foot),
-            number(*feet)
+        let why = by_foot(
+            "Marv files aircraft his way, by size: {price} a foot, {n} ft.",
+            *feet,
+            *per_foot,
         );
+        let triple = if o.off_books {
+            tr("Military hardware goes on the books at triple.")
+        } else {
+            String::new()
+        };
+        return sentences(&[why, triple, grounded]);
     }
     if o.off_books {
-        " The state won't register this one, so Marv files it his way. That costs extra.".to_owned()
+        tr("The state won't register this one, so Marv files it his way. That costs extra.")
     } else if o.estimate {
-        " The fee is an estimate for this model.".to_owned()
+        tr("The fee is an estimate for this model.")
     } else {
         String::new()
     }

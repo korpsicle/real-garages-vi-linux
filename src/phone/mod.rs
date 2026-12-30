@@ -8,6 +8,7 @@ pub mod icons;
 pub mod status;
 mod text;
 pub mod view;
+pub mod words;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -214,7 +215,7 @@ fn run(inbox: &Receiver<Order>, shared: &Shared, folder: &std::path::Path, outsi
                         });
                         open = Some(Open {
                             session,
-                            app: App::new(now, next_call),
+                            app: App::new(now, next_call, folder.join(FILES)),
                             drawn: None,
                         });
                     }

@@ -1,5 +1,6 @@
 //! What each screen looks like: upstream's index.html as shapes and texts at their places on the page.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -9,9 +10,10 @@ use super::canvas::{
 };
 use super::status::{Car, Destination, Lot, Message, Offer, Payment, Status};
 use super::text::{
-    by_name, dollars, dotted, imperial, number, price, size_line, space_name, spaces_line, t,
+    by_name, dollars, dotted, imperial, number, price, size_line, space_name, spaces_line,
     to_where, used,
 };
+use super::words::{t, tr};
 
 const CARD: Color = Color::hex(0xF8F7F4);
 const LINE: Color = Color::hex(0xD3D0CA);
@@ -33,6 +35,8 @@ pub const HEADER: f32 = 63.0;
 const LEFT: f32 = 12.0;
 const WIDE: f32 = PAGE_W - 24.0;
 const RADIUS: f32 = 14.0;
+/// Each in its own language.
+const LANGUAGES: [(&str, &str); 3] = [("en", "English"), ("fr", "Français"), ("es", "Español")];
 /// What has the focus in a lane stays this far from the screen's sides.
 pub const LANE_EDGE: f32 = 16.0;
 /// Up to this many vehicles, Home lists them all.
@@ -146,8 +150,8 @@ enum Tail {
 struct Row<'a> {
     key: Option<String>,
     badge: Badge<'a>,
-    title: &'a str,
-    detail: &'a str,
+    title: Cow<'a, str>,
+    detail: Cow<'a, str>,
     tail: Tail,
     standout: bool,
     unread: bool,
@@ -308,8 +312,8 @@ impl Builder<'_> {
             };
             let w = WIDE - (edge + 12.0) * 2.0 - taken;
             [
-                self.fonts.wrap(&[(row.title, title)], w),
-                self.fonts.wrap(&[(row.detail, detail)], w),
+                self.fonts.wrap(&[(&row.title, title)], w),
+                self.fonts.wrap(&[(&row.detail, detail)], w),
             ]
         });
         let inner = match (&row.badge, &whole) {
@@ -405,13 +409,18 @@ impl Builder<'_> {
             let high = self.lines(title, x, top, right - x, Align::Left);
             self.lines(detail, x, top + high + 1.0, right - x, Align::Left);
         } else {
-            self.line(x, mid - 19.67, right - x, row.title, title);
-            self.line(x, mid + 2.13, right - x, row.detail, detail);
+            self.line(x, mid - 19.67, right - x, &row.title, title);
+            self.line(x, mid + 2.13, right - x, &row.detail, detail);
         }
         if focused {
             self.ring(rect, [RADIUS; 4], 1.0);
         }
         self.y += rect.h;
+    }
+
+    /// A button's text, over as many lines as it takes.
+    fn label(&self, text: &str, wide: f32, color: Color) -> Vec<Line> {
+        self.fonts.wrap(&[(text, bold(16.0, color))], wide - 28.0)
     }
 
     fn button(&mut self, key: &str, rect: Rect, label: &str, look: Button) {
@@ -433,15 +442,9 @@ impl Builder<'_> {
             fill,
             border,
         });
-        let style = bold(16.0, color);
-        let shown = self.fonts.ellipsis(label, &style, rect.w - 16.0);
-        let w = self.fonts.width(&shown, &style);
-        self.put(
-            rect.x + (rect.w - w) / 2.0,
-            rect.y + (rect.h - style.line) / 2.0,
-            &shown,
-            style,
-        );
+        let lines = self.label(label, rect.w, color);
+        let top = rect.y + (rect.h - lines.len() as f32 * 20.8) / 2.0;
+        self.lines(&lines, rect.x, top, rect.w, Align::Center);
         if focused {
             self.ring(rect, [r; 4], 1.0);
         }
@@ -453,11 +456,12 @@ impl Builder<'_> {
             if i > 0 {
                 self.y += 8.0;
             }
-            let h = if matches!(look, Button::Full(_)) {
-                44.8
+            let edge = if matches!(look, Button::Full(_)) {
+                0.0
             } else {
-                47.8
+                3.0
             };
+            let h = self.label(label, WIDE, INK).len() as f32 * 20.8 + 24.0 + edge;
             self.button(key, Rect::new(LEFT, self.y, WIDE, h), label, *look);
             self.y += h;
         }
@@ -728,19 +732,16 @@ pub fn page(
         page: Page::default(),
         y: HEADER + 6.0,
     };
-    let empty = Status {
-        why: "Our script is not running.".to_owned(),
-        ..Status::default()
-    };
+    let empty = Status::default();
     let s = status.unwrap_or(&empty);
     match screen {
         Screen::Closed => {
             let why = match status {
-                None => "Our script is not running.",
-                Some(s) if s.open => "We don't know you yet. Somebody will be in touch.",
-                Some(s) => &s.why,
+                None => tr("Our script is not running."),
+                Some(s) if s.open => tr("We don't know you yet. Somebody will be in touch."),
+                Some(s) => s.why.clone(),
             };
-            closed(&mut b, why);
+            closed(&mut b, &why);
         }
         Screen::Letter => letter(&mut b, s),
         Screen::Home => home(&mut b, s, extra),
@@ -791,7 +792,7 @@ fn closed(b: &mut Builder, why: &str) {
         LEFT + 20.0,
         b.y,
         WIDE - 40.0,
-        "We're closed",
+        &tr("We're closed"),
         bold(24.0, INK).line(27.6),
         Align::Center,
     );
@@ -816,8 +817,8 @@ fn letter(b: &mut Builder, s: &Status) {
     let firm = text(Face::SerifBold, 16.5, dark).line(18.15).spacing(0.08);
     b.y += b.paragraph(x, b.y, w, "TOLLIVER & ASSOCIATES", firm, Align::Center) + 3.0;
     let what = text(Face::SerifItalic, 12.0, MUTED).line(14.0);
-    let line = "Attorneys at Law · Business Formation · Discretion";
-    b.y += b.paragraph(x, b.y, w, line, what, Align::Center) + 8.0;
+    let line = tr("Attorneys at Law · Business Formation · Discretion");
+    b.y += b.paragraph(x, b.y, w, &line, what, Align::Center) + 8.0;
     b.fill(Rect::new(x, b.y, w, 2.0), 0.0, dark);
     b.y += 14.0;
     let body = text(Face::Serif, 14.0, dark).line(20.3);
@@ -826,26 +827,22 @@ fn letter(b: &mut Builder, s: &Status) {
         ..body
     };
     let fee = dollars(s.llc_fee);
+    let more = tr(
+        "You're about to have more cars than parking. In Leonida that's a problem: tickets, tows, the impound, and a DMV \
+         that takes it personally.",
+    );
+    let idea = tr("Here's my idea. We form a company:") + " ";
+    let company = tr("Sunshine Storage & Registry LLC");
+    let does = tr(
+        ". Your company buys the lots, your company registers the cars, and when the state comes asking, it asks a \
+         filing cabinet in my office.",
+    );
+    let mine = tr("My fee for the paperwork is a one-time") + " ";
+    let after = tr(". After that, you're in business.");
     let paragraphs: [&[(&str, TextStyle)]; 3] = [
-        &[(
-            "You're about to have more cars than parking. In Leonida that's a problem: tickets, tows, the impound, and a \
-             DMV that takes it personally.",
-            body,
-        )],
-        &[
-            ("Here's my idea. We form a company: ", body),
-            ("Sunshine Storage & Registry LLC", strong),
-            (
-                ". Your company buys the lots, your company registers the cars, and when the state comes asking, it \
-                 asks a filing cabinet in my office.",
-                body,
-            ),
-        ],
-        &[
-            ("My fee for the paperwork is a one-time ", body),
-            (&fee, strong),
-            (". After that, you're in business.", body),
-        ],
+        &[(&more, body)],
+        &[(&idea, body), (&company, strong), (&does, body)],
+        &[(&mine, body), (&fee, strong), (&after, body)],
     ];
     for parts in paragraphs {
         let lines = b.fonts.wrap(parts, w);
@@ -867,8 +864,9 @@ fn letter(b: &mut Builder, s: &Status) {
     b.y += 14.0 + 16.0;
     let paper = Rect::new(LEFT, top, WIDE, b.y - top);
     if s.llc {
+        let filed = tr("FILED");
         let style = bold(18.0, TEAL.alpha(0.85)).line(24.0).spacing(0.12);
-        let wide = b.fonts.width("FILED", &style) + 26.0;
+        let wide = b.fonts.width(&filed, &style) + 26.0;
         let rect = Rect::new(
             paper.right() - 16.0 - wide,
             paper.bottom() - 26.0 - 34.0,
@@ -877,7 +875,7 @@ fn letter(b: &mut Builder, s: &Status) {
         );
         b.push(Op::Stamp {
             rect,
-            text: "FILED",
+            text: Rc::from(filed),
             style,
         });
     }
@@ -914,7 +912,7 @@ fn letter(b: &mut Builder, s: &Status) {
     if !s.llc {
         b.buttons(&[(
             "form-llc",
-            format!("Form the LLC · {}", price(s.llc_fee)),
+            format!("{} {}", tr("Form the LLC ·"), price(s.llc_fee)),
             Button::Full(NAVY),
         )]);
     }
@@ -929,7 +927,7 @@ fn chip(car: &Car) -> Tail {
         "wrecked" => Color::hex(0xB3392F),
         _ => MUTED,
     };
-    Tail::Chip(car.state_name().to_owned(), color)
+    Tail::Chip(car.state_name(), color)
 }
 
 fn home(b: &mut Builder, s: &Status, extra: &Extra) {
@@ -950,7 +948,10 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
     } else {
         cars.len().to_string()
     };
-    b.section(if few { "My Vehicles" } else { "Out and About" }, &count);
+    b.section(
+        &tr(if few { "My Vehicles" } else { "Out and About" }),
+        &count,
+    );
     cars.sort_by(|a, c| {
         a.order().cmp(&c.order()).then(
             a.id.as_f64()
@@ -968,10 +969,13 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
     }
     if s.cars.is_empty() {
         let detail = mine.first().map_or_else(
-            || "Buy a lot first, then register vehicles there.".to_owned(),
-            |l| format!("Drive one to {} and register it.", l.name),
+            || tr("Buy a lot first, then register vehicles there."),
+            |l| t("Drive one to {lot} and register it.", &[("lot", &l.name)]),
         );
-        b.row(&fixed("car", "No vehicles on file", &detail));
+        b.row(&Row {
+            detail: detail.into(),
+            ..fixed("car", "No vehicles on file", "")
+        });
     }
     for (i, car) in cars.iter().enumerate() {
         b.y += if i > 0 { 8.0 } else { 0.0 };
@@ -983,7 +987,7 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
     } else {
         String::new()
     };
-    b.section("My Lots", &count);
+    b.section(&tr("My Lots"), &count);
     if mine.is_empty() {
         b.row(&fixed(
             "pin",
@@ -1004,7 +1008,7 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
                     free: Some(if free > 0 {
                         t("{n} free", &[("n", &free.to_string())])
                     } else {
-                        t("Full", &[])
+                        tr("Full")
                     }),
                     beside: String::new(),
                     line: dotted(&[used(lot), lot.distance.map_or_else(String::new, imperial)]),
@@ -1024,34 +1028,34 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
         let detail = t("{n} on file · by lot, name or type", &[("n", &n)]);
         b.row(&Row {
             badge: Badge::Icon("car", Fill::Solid(NAVY), SUN),
-            ..link("home/all", "All Vehicles", &detail)
+            ..link("home/all", tr("All Vehicles"), detail)
         });
     }
 
-    b.section("Sunshine", "");
+    b.section(&tr("Sunshine"), "");
     if s.llc {
         let sale = s.lots.len() - mine.len();
         let detail = if sale > 0 {
-            format!("{sale} available")
+            t("{n} available", &[("n", &sale.to_string())])
         } else {
-            "You own every lot on the market".to_owned()
+            tr("You own every lot on the market")
         };
         b.row(&Row {
             badge: sunny("store"),
-            ..link("home/market", "Lots for Sale", &detail)
+            ..link("home/market", tr("Lots for Sale"), detail)
         });
     } else {
-        let detail = format!("Marv's letter · {}", price(s.llc_fee));
+        let detail = format!("{} {}", tr("Marv's letter ·"), price(s.llc_fee));
         b.row(&Row {
             badge: sunny("store"),
-            ..link("home/letter", "Form your LLC", &detail)
+            ..link("home/letter", tr("Form your LLC"), detail)
         });
     }
     b.y += 8.0;
     let detail = s
         .messages
         .last()
-        .map_or("Tolliver & Associates", |m| &m.preview);
+        .map_or("Tolliver & Associates", |m| m.preview.as_str());
     let unread = s.unread > 0.0;
     let tail = if unread {
         Tail::Chip(number(s.unread), RED)
@@ -1068,45 +1072,43 @@ fn home(b: &mut Builder, s: &Status, extra: &Extra) {
     if let Some(d) = s.driver.as_ref().filter(|d| d.hired || d.offered) {
         // hired, it's just his status: nothing to open
         let (title, detail, tail) = if d.hired {
-            let left = format!(
-                "{} of {} free runs left today",
-                number(d.left),
-                number(d.per_day)
+            let left = t(
+                "{left} of {n} free runs left today",
+                &[("left", &number(d.left)), ("n", &number(d.per_day))],
             );
-            (d.name.as_str(), left, Tail::None)
+            (d.name.clone(), left, Tail::None)
         } else {
-            let offer = format!("{} · driver & mechanic · {}", d.name, price(d.price));
-            ("Hire a driver", offer, Tail::Chevron)
+            let offer = dotted(&[d.name.clone(), tr("driver & mechanic"), price(d.price)]);
+            (tr("Hire a driver"), offer, Tail::Chevron)
         };
         b.row(&Row {
             badge: sunny("key"),
             tail,
-            ..link("home/driver", title, &detail)
+            ..link("home/driver", title, detail)
         });
         b.y += 8.0;
     }
     let detail = if s.spent_total > 0.0 {
-        format!("{} all told", dollars(s.spent_total))
+        t("{price} all told", &[("price", &dollars(s.spent_total))])
     } else {
-        "Fees, deliveries and repairs".to_owned()
+        tr("Fees, deliveries and repairs")
     };
     b.row(&Row {
         badge: sunny("receipt"),
-        ..link("home/spend", "Spending", &detail)
+        ..link("home/spend", tr("Spending"), detail)
     });
     b.y += 8.0;
-    let texts = match s.texts_choice() {
-        "some" => "only what matters",
-        "none" => "none",
-        _ => "all",
-    };
-    let detail = format!("Marv's texts: {texts}");
+    let detail = tr(match s.texts_choice() {
+        "some" => "Marv's texts: only what matters",
+        "none" => "Marv's texts: none",
+        _ => "Marv's texts: all",
+    });
     b.row(&Row {
         badge: plain("gear"),
-        ..link("home/settings", "Settings", &detail)
+        ..link("home/settings", tr("Settings"), detail)
     });
     b.y += 8.0;
-    b.row(&link("home/tools", "About", "Activity, version"));
+    b.row(&link("home/tools", tr("About"), tr("Activity, version")));
     b.about(extra.about);
 }
 
@@ -1133,9 +1135,9 @@ fn groups(s: &Status, sort: Sort) -> Vec<(String, Vec<&Car>)> {
                 Some(c) if c.is_ascii_alphabetic() => c.to_ascii_uppercase().to_string(),
                 _ => "0-9".to_owned(),
             },
-            Sort::Type if car.category.is_empty() => t("Other", &[]),
-            Sort::Type => car.category.clone(),
-            Sort::Newest => t("Newest First", &[]),
+            Sort::Type if car.category.is_empty() => tr("Other"),
+            Sort::Type => tr(&car.category),
+            Sort::Newest => tr("Newest First"),
         };
         match groups.iter_mut().find(|(n, _)| *n == name) {
             Some((_, cars)) => cars.push(car),
@@ -1163,7 +1165,7 @@ fn all_cars(b: &mut Builder, s: &Status, extra: &Extra) {
         let mut x = LEFT;
         for (sort, name, label, _) in Sort::ALL {
             let on = sort == extra.sort;
-            let label = t(label, &[]);
+            let label = tr(label);
             let (back, line, color) = if on {
                 (NAVY, NAVY, WHITE)
             } else {
@@ -1206,7 +1208,7 @@ fn all_cars(b: &mut Builder, s: &Status, extra: &Extra) {
         .map_or("", |h| h.3);
     if !hint.is_empty() && groups.len() > 1 {
         b.y += 6.0;
-        let (hint, style) = (t(hint, &[]), regular(12.5, MUTED));
+        let (hint, style) = (tr(hint), regular(12.5, MUTED));
         let wide = b.fonts.width(&hint, &style);
         let x = (PAGE_W - wide) / 2.0;
         b.push(Op::Icon {
@@ -1272,7 +1274,7 @@ fn move_to_lot(b: &mut Builder, s: &Status, car: &Car, moves: Option<&[Destinati
 
 fn move_to_space(b: &mut Builder, car: &Car, lot: &Lot, to: &Destination) {
     let run = if to.free {
-        t("a free run", &[])
+        tr("a free run")
     } else {
         String::new()
     };
@@ -1280,23 +1282,28 @@ fn move_to_space(b: &mut Builder, car: &Car, lot: &Lot, to: &Destination) {
         &lot.name,
         &dotted(&[car.title.clone(), price(to.cost()), run]),
     );
+    // ("Free" is a price)
+    let mut free = tr("free");
+    if let Some(first) = free.chars().next() {
+        free.replace_range(..first.len_utf8(), &first.to_uppercase().to_string());
+    }
     for (i, space) in to.spaces.iter().enumerate() {
         b.y += if i > 0 { 8.0 } else { 0.0 };
         b.row(&Row {
             badge: plain("pin"),
             tail: Tail::None,
-            ..link(&format!("moveto/{i}"), &space.name, "Free")
+            ..link(&format!("moveto/{i}"), &space.name, free.clone())
         });
     }
 }
 
 /// A row that opens something, with a chevron.
-fn link<'a>(key: &str, title: &'a str, detail: &'a str) -> Row<'a> {
+fn link<'a>(key: &str, title: impl Into<Cow<'a, str>>, detail: impl Into<Cow<'a, str>>) -> Row<'a> {
     Row {
         key: Some(key.to_owned()),
         badge: plain("info"),
-        title,
-        detail,
+        title: title.into(),
+        detail: detail.into(),
         tail: Tail::Chevron,
         standout: false,
         unread: false,
@@ -1305,12 +1312,12 @@ fn link<'a>(key: &str, title: &'a str, detail: &'a str) -> Row<'a> {
 }
 
 /// A dashed row that only says something.
-fn fixed<'a>(icon: &'a str, title: &'a str, detail: &'a str) -> Row<'a> {
+fn fixed<'a>(icon: &'a str, title: &str, detail: &str) -> Row<'a> {
     Row {
         key: None,
         badge: plain(icon),
-        title,
-        detail,
+        title: tr(title).into(),
+        detail: tr(detail).into(),
         tail: Tail::None,
         standout: false,
         unread: false,
@@ -1327,19 +1334,17 @@ fn offer(b: &mut Builder, o: &Offer) {
     b.y += edge + 14.0;
     let (kicker, detail) = if open {
         let scuba = if o.scuba.is_some() {
-            " · can have scuba gear"
+            tr("can have scuba gear")
         } else {
-            ""
+            String::new()
         };
+        let kept = t("kept at {lot}", &[("lot", &o.lot)]);
         (
-            "REGISTER THIS VEHICLE",
-            format!("{} · kept at {}{scuba}", size_line(o), o.lot),
+            "Register this vehicle",
+            dotted(&[size_line(o), kept, scuba]),
         )
     } else if o.registered {
-        (
-            "ON FILE",
-            "This vehicle is registered with Sunshine.".to_owned(),
-        )
+        ("On file", tr("This vehicle is registered with Sunshine."))
     } else {
         let fee = o.fee.map_or_else(String::new, |fee| {
             let what = if o.off_books {
@@ -1347,18 +1352,19 @@ fn offer(b: &mut Builder, o: &Offer) {
             } else {
                 "Registration"
             };
-            format!(
-                "{what} {}{}",
-                price(fee),
-                if o.estimate { " (est.)" } else { "" }
-            )
+            let about = if o.estimate {
+                format!(" ({})", tr("est."))
+            } else {
+                String::new()
+            };
+            format!("{} {}{about}", tr(what), price(fee))
         });
         let why = if o.tracker.is_some() {
             String::new()
         } else {
             o.why.clone()
         };
-        ("NOT REGISTERED", dotted(&[size_line(o), fee, why]))
+        ("Not registered", dotted(&[size_line(o), fee, why]))
     };
     let (ink, faint, accent) = if open {
         (WHITE, WHITE.alpha(0.75), SUN)
@@ -1369,7 +1375,7 @@ fn offer(b: &mut Builder, o: &Offer) {
         x,
         b.y,
         w,
-        kicker,
+        &tr(kicker).to_uppercase(),
         bold(11.0, accent).spacing(0.2),
         Align::Left,
     ) + 2.0;
@@ -1378,11 +1384,11 @@ fn offer(b: &mut Builder, o: &Offer) {
     if open {
         b.y += 8.0;
         let suffix = if o.gift {
-            " · on Marv"
+            format!(" · {}", tr("on Marv"))
         } else if o.estimate {
-            " est."
+            format!(" {}", tr("est."))
         } else {
-            ""
+            String::new()
         };
         let fee = format!("{}{suffix}", price(o.fee.unwrap_or(0.0)));
         b.y += b.paragraph(x, b.y, w, &fee, bold(30.0, ink), Align::Left) + 10.0;
@@ -1402,7 +1408,7 @@ fn offer(b: &mut Builder, o: &Offer) {
         b.put(
             x + 41.5,
             b.y + 8.5,
-            "Register with Sunshine",
+            &tr("Register with Sunshine"),
             bold(15.0, WHITE),
         );
         b.y += cta.h;
@@ -1410,12 +1416,11 @@ fn offer(b: &mut Builder, o: &Offer) {
         // Marv won't take it until Rafi has the tracker out (a red icon for advanced, yellow for standard, as the HUD)
         let advanced = tracker == "advanced";
         b.y += 10.0;
-        let what = if advanced {
-            "Advanced tracker"
+        let said = tr(if advanced {
+            "Advanced tracker on board. Take it to Rafi's Garage first."
         } else {
-            "Tracker"
-        };
-        let said = format!("{what} on board. Take it to Rafi's Garage first.");
+            "Tracker on board. Take it to Rafi's Garage first."
+        });
         let lines = b.fonts.wrap(&[(&said, bold(14.0, ink))], w - 40.0);
         let high = lines.len() as f32 * 18.2;
         let h = high.max(30.0);
@@ -1483,7 +1488,7 @@ fn place(lot: &Lot) -> String {
     dotted(&[
         lot.area.clone(),
         lot.distance
-            .map_or_else(String::new, |d| format!("{} away", imperial(d))),
+            .map_or_else(String::new, |d| t("{away} away", &[("away", &imperial(d))])),
     ])
 }
 
@@ -1502,7 +1507,7 @@ fn listing(b: &mut Builder, lot: &Lot) {
         b.banner(
             x,
             w,
-            if lot.owned { "Sold" } else { "For Sale" },
+            &tr(if lot.owned { "Sold" } else { "For Sale" }),
             !lot.owned,
         );
         let (x, w) = (x + 14.0, w - 28.0);
@@ -1510,7 +1515,7 @@ fn listing(b: &mut Builder, lot: &Lot) {
         b.line(x, b.y, w, &lot.name, bold(21.0, INK));
         b.y += 27.3 + 4.0;
         let shown = if lot.owned {
-            "Owned".to_owned()
+            tr("Owned")
         } else {
             price(lot.price)
         };
@@ -1541,7 +1546,7 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
         b.banner(
             x,
             w,
-            if lot.owned { "Owned" } else { "For Sale" },
+            &tr(if lot.owned { "Owned" } else { "For Sale" }),
             !lot.owned,
         );
         let (x, w) = (x + 14.0, w - 28.0);
@@ -1574,16 +1579,16 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
     if !lot.owned {
         b.buttons(&[(
             "lot/buy",
-            format!("Buy · {}", price(lot.price)),
+            format!("{} · {}", tr("Buy"), price(lot.price)),
             Button::Full(NAVY),
         )]);
         b.y += 8.0;
     }
-    b.buttons(&[("lot/gps", "Set GPS".to_owned(), Button::Full(NAVY))]);
+    b.buttons(&[("lot/gps", tr("Set GPS"), Button::Full(NAVY))]);
     if !lot.owned {
         return;
     }
-    b.section("Spaces", "");
+    b.section(&tr("Spaces"), "");
     for slot in 1..=lot.slots {
         b.y += if slot > 1 { 8.0 } else { 0.0 };
         let name = space_name(Some(lot), slot);
@@ -1603,7 +1608,10 @@ fn one_lot(b: &mut Builder, s: &Status, lot: &Lot) {
                     ..row
                 });
             }
-            None => b.row(&fixed("dot", "Empty", &format!("{name} · free"))),
+            None => b.row(&Row {
+                detail: format!("{name} · {}", tr("free")).into(),
+                ..fixed("dot", "Empty", "")
+            }),
         }
     }
 }
@@ -1652,7 +1660,8 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
     } else {
         &car.category
     };
-    b.y += b.paragraph(x, b.y, w, category, regular(14.0, MUTED), Align::Left) + 12.0;
+    let category = tr(category);
+    b.y += b.paragraph(x, b.y, w, &category, regular(14.0, MUTED), Align::Left) + 12.0;
 
     let out = car.state != "parked";
     let left = if out { car.away } else { None };
@@ -1662,33 +1671,36 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
         .unwrap_or_else(|| space_name(s.lot(&car.lot), car.slot));
     let q = &car.quote;
     let condition = if q.damage <= 0.0 {
-        "Like new".to_owned()
+        tr("Like new")
     } else if q.damage >= 95.0 {
-        "Wrecked".to_owned()
+        tr("Wrecked")
     } else {
         format!("{}%", number(100.0 - q.damage))
     };
     let facts = [
-        ("dot", "Status", car.state_name().to_owned()),
+        ("dot", "Status", car.state_name()),
         ("pin", "Kept at", format!("{} · {space}", car.lot_name)),
         (
             "ruler",
             if left.is_some() { "Left" } else { "Lot is" },
-            left.or(car.distance)
-                .map_or_else(|| "—".to_owned(), |d| format!("{} from you", imperial(d))),
+            left.or(car.distance).map_or_else(
+                || "—".to_owned(),
+                |d| t("{away} from you", &[("away", &imperial(d))]),
+            ),
         ),
         ("wrench", "Condition", condition),
         ("receipt", "Spent on it", dollars(car.spent)),
     ];
     for (icon, name, value) in facts {
+        let name = tr(name);
         b.fill(Rect::new(LEFT, b.y, WIDE, 1.0), 0.0, LINE);
         let label = regular(15.0, INK);
-        let at = x + 30.0 + b.fonts.width(name, &label) + 10.0;
+        let at = x + 30.0 + b.fonts.width(&name, &label) + 10.0;
         let lines = b.fonts.wrap(&[(&value, bold(15.0, INK))], x + w - at);
         let h = (lines.len() as f32 * 19.5).max(20.0);
         let mid = b.y + 11.0 + h / 2.0;
         b.icon(icon, x, mid - 10.0, 20.0, Color::hex(0x5B5864));
-        b.put(x + 30.0, mid - 9.75, name, label);
+        b.put(x + 30.0, mid - 9.75, &name, label);
         b.lines(
             &lines,
             at,
@@ -1709,14 +1721,14 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
         && !(action == "deliver" && car.state == "with_you")
     {
         // near you it's fixed or replaced on the spot, else delivered; aircraft fly in and are never delivered
-        let what = match action {
+        let what = tr(match action {
             "repair" => "Repair",
             "replace" => "Replace",
             "rebuild" => "Rebuild",
             _ => "Deliver to me",
-        };
+        });
         let cost = if q.free {
-            "free run".to_owned()
+            tr("free run")
         } else {
             price(q.total)
         };
@@ -1727,19 +1739,15 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
         ));
     }
     if car.state != "with_you" && car.coming.is_none() {
-        let to = if car.state == "parked" {
-            car.space.as_deref().unwrap_or("its space")
-        } else {
-            "it"
+        let to = match &car.space {
+            _ if car.state != "parked" => tr("Set GPS to it"),
+            Some(space) => t("Set GPS to {space}", &[("space", space)]),
+            None => tr("Set GPS to its space"),
         };
-        buttons.push(("car/gps", format!("Set GPS to {to}"), Button::Full(NAVY)));
+        buttons.push(("car/gps", to, Button::Full(NAVY)));
     }
     if car.shown_state() == "parked" {
-        buttons.push((
-            "car/move",
-            "Move to another space".to_owned(),
-            Button::Full(NAVY),
-        ));
+        buttons.push(("car/move", tr("Move to another space"), Button::Full(NAVY)));
     }
     if matches!(car.scuba.as_deref(), Some("add" | "swap"))
         && car.coming.is_none()
@@ -1747,15 +1755,11 @@ fn one_car(b: &mut Builder, s: &Status, car: &Car) {
     {
         buttons.push((
             "car/scuba",
-            format!("Add scuba gear · {}", price(s.scuba_price)),
+            format!("{} · {}", tr("Add scuba gear"), price(s.scuba_price)),
             Button::Full(NAVY),
         ));
     }
-    buttons.push((
-        "car/cancel",
-        "Cancel registration".to_owned(),
-        Button::Danger,
-    ));
+    buttons.push(("car/cancel", tr("Cancel registration"), Button::Danger));
     b.buttons(&buttons);
 }
 
@@ -1785,7 +1789,7 @@ fn spending(b: &mut Builder, s: &Status) {
         b.put(
             x,
             b.y,
-            "SPENT WITH SUNSHINE",
+            &tr("Spent with Sunshine").to_uppercase(),
             bold(12.0, MUTED).spacing(0.12),
         );
         b.y += 15.6 + 2.0;
@@ -1814,7 +1818,7 @@ fn spending(b: &mut Builder, s: &Status) {
     if b.focusable("spend/card", rect) {
         b.ring(rect, [RADIUS; 4], 1.0);
     }
-    b.section("Recent", "");
+    b.section(&tr("Recent"), "");
     if s.payments.is_empty() {
         b.row(&fixed(
             "receipt",
@@ -1835,11 +1839,16 @@ fn spending(b: &mut Builder, s: &Status) {
         };
         let back = p.amount < 0.0;
         let ago = match p.ago as i64 {
-            0 => "today".to_owned(),
-            1 => "yesterday".to_owned(),
-            days => format!("{days} days ago"),
+            0 => tr("today"),
+            1 => tr("yesterday"),
+            days => t("{n} days ago", &[("n", &days.to_string())]),
         };
-        let detail = format!("{kind}{} · {ago}", if back { " refund" } else { "" });
+        let kind = tr(kind);
+        let detail = if back {
+            dotted(&[t("{kind} refund", &[("kind", &kind)]), ago])
+        } else {
+            dotted(&[kind, ago])
+        };
         let amount = format!(
             "{}{}",
             if back { "+" } else { "\u{2212}" },
@@ -1849,12 +1858,12 @@ fn spending(b: &mut Builder, s: &Status) {
         b.row(&Row {
             badge: Badge::None,
             tail,
-            ..link(&key, &p.what, &detail)
+            ..link(&key, &p.what, detail)
         });
     }
     b.fine(
-        "Sunshine keeps its own books: these payments aren't in the bank's history. Totals are kept for good, the list \
-         holds the latest.",
+        &tr("Sunshine keeps its own books: these payments aren't in the bank's history. Totals are kept for good, the list \
+         holds the latest."),
         10.0,
         Align::Left,
     );
@@ -1864,11 +1873,14 @@ fn spending(b: &mut Builder, s: &Status) {
 fn link_label(m: &Message, s: &Status) -> Option<String> {
     let driver = s.driver.as_ref();
     Some(match m.link.as_deref()? {
-        "market" => "View the listings".to_owned(),
-        "letter" => "Read the letter".to_owned(),
-        "driver" => format!("Hire {}", driver.filter(|d| !d.hired)?.name),
-        lot if lot.starts_with("lot/") => "Open the lot".to_owned(),
-        _ => "Open".to_owned(),
+        "market" => tr("View the listings"),
+        "letter" => tr("Read the letter"),
+        "driver" => {
+            let d = driver.filter(|d| !d.hired)?;
+            t("Hire {name}", &[("name", &d.name)])
+        }
+        lot if lot.starts_with("lot/") => tr("Open the lot"),
+        _ => tr("Open"),
     })
 }
 
@@ -1898,8 +1910,8 @@ fn thread(b: &mut Builder, s: &Status, new: &HashSet<String>) {
         bold(18.0, INK),
         Align::Center,
     ) + 2.0;
-    let firm = "Tolliver & Associates · Attorney at Law";
-    b.y += b.paragraph(LEFT, b.y, WIDE, firm, regular(13.0, MUTED), Align::Center) + 12.0;
+    let firm = tr("Tolliver & Associates · Attorney at Law");
+    b.y += b.paragraph(LEFT, b.y, WIDE, &firm, regular(13.0, MUTED), Align::Center) + 12.0;
     for (i, m) in s.messages.iter().enumerate() {
         b.y += if i > 0 { 8.0 } else { 0.0 };
         let style = regular(15.0, INK).line(20.7);
@@ -1952,14 +1964,14 @@ fn thread(b: &mut Builder, s: &Status, new: &HashSet<String>) {
     }
     b.y += 4.0;
     b.fine(
-        "Nothing Marv sends is kept in your game's own messages.",
+        &tr("Nothing Marv sends is kept in your game's own messages."),
         10.0,
         Align::Center,
     );
 }
 
 fn settings(b: &mut Builder, s: &Status) {
-    b.section("Marv's Texts", "");
+    b.section(&tr("Marv's Texts"), "");
     let chosen = s.texts_choice();
     let choices = [
         ("all", "All", "Business, jokes and opinions"),
@@ -1981,15 +1993,15 @@ fn settings(b: &mut Builder, s: &Status) {
             badge: Badge::None,
             tail,
             whole: true,
-            ..link(&format!("settings/{value}"), title, detail)
+            ..link(&format!("settings/{value}"), tr(title), tr(detail))
         });
     }
     b.fine(
-        "You won't miss out: his offers and listings are always in this app. Each save has its own setting.",
+        &tr("You won't miss out: his offers and listings are always in this app. Each save has its own setting."),
         10.0,
         Align::Left,
     );
-    b.section("Rafi at Wild Hog Point", "");
+    b.section(&tr("Rafi at Wild Hog Point"), "");
     let choices = [
         (
             "built",
@@ -2015,23 +2027,53 @@ fn settings(b: &mut Builder, s: &Status) {
             badge: Badge::None,
             tail,
             whole: true,
-            ..link(&format!("settings/{value}"), title, detail)
+            ..link(&format!("settings/{value}"), tr(title), tr(detail))
         });
     }
-    b.fine("The same for all your saves.", 10.0, Align::Left);
+    b.fine(&tr("The same for all your saves."), 10.0, Align::Left);
+    b.section(&tr("Language"), "");
+    // which one "Same as the Game" means now, or that Sunshine isn't in it
+    let game = s.lang_game.as_deref();
+    let game = game
+        .and_then(|code| LANGUAGES.iter().find(|l| l.0 == code))
+        .map_or_else(
+            || tr("Sunshine isn't in the game's language yet: English"),
+            |l| l.1.to_owned(),
+        );
+    let picked = s.lang_choice.as_deref().unwrap_or("auto");
+    let auto = ("auto", tr("Same as the Game"), game);
+    let own = LANGUAGES.map(|(code, name)| (code, name.to_owned(), String::new()));
+    for (i, (code, title, detail)) in std::iter::once(auto).chain(own).enumerate() {
+        b.y += if i > 0 { 8.0 } else { 0.0 };
+        b.row(&Row {
+            badge: Badge::None,
+            tail: if code == picked {
+                Tail::Check
+            } else {
+                Tail::None
+            },
+            whole: true,
+            ..link(&format!("settings/lang-{code}"), title, detail)
+        });
+    }
+    b.fine(
+        &tr("For this app, Marv, Rafi and his garage. The same for all your saves."),
+        10.0,
+        Align::Left,
+    );
 }
 
 fn tools(b: &mut Builder, s: &Status, about: &str) {
-    b.section("About", "");
+    b.section(&tr("About"), "");
     b.fine(
-        "Sunshine Storage & Registry is the Real Garages VI mod. Your vehicles are on file with Sunshine, kept by the \
+        &tr("Sunshine Storage & Registry is the Real Garages VI mod. Your vehicles are on file with Sunshine, kept by the \
          mod in your story save. If the mod is removed they wait in its records, and they're back as you left them when \
-         it's installed again.",
+         it's installed again."),
         0.0,
         Align::Left,
     );
     b.about(about);
-    b.section("Activity", "");
+    b.section(&tr("Activity"), "");
     for note in &s.notes {
         b.fill(Rect::new(LEFT + 9.0, b.y + 6.0, 4.0, 4.0), 2.0, MUTED);
         b.y += b.paragraph(
@@ -2095,7 +2137,13 @@ pub fn header(fonts: &Fonts, title: Option<&str>, bank: Option<f64>) -> Vec<Op> 
                 bold(20.0, WHITE).line(22.0).spacing(-0.01),
             );
             let sub = text(Face::Semibold, 10.0, WHITE.alpha(0.7)).spacing(0.18);
-            b.line(54.0, 31.5, right - 54.0, "STORAGE & REGISTRY", sub);
+            b.line(
+                54.0,
+                31.5,
+                right - 54.0,
+                &tr("Storage & Registry").to_uppercase(),
+                sub,
+            );
         }
     }
     for (i, color) in [SUN, ORANGE, PINK].into_iter().enumerate() {
@@ -2234,29 +2282,35 @@ pub fn sheet(
         // as the title does it: under $1,000 in cash while your pocket has it, else BuckMe (Core.in_cash)
         let cash = cash.unwrap_or(0.0);
         let (from, bal) = if amount > 0.0 && amount < 1000.0 && cash >= amount {
-            ("Cash", Some(cash))
+            (tr("Cash"), Some(cash))
         } else {
-            ("BuckMe", bank)
+            ("BuckMe".to_owned(), bank)
         };
         if let Some(bal) = bal {
             let after = if bal < amount {
                 if bal != 0.0 {
-                    format!("BuckMe {} · not enough", dollars(bal))
+                    format!("BuckMe {} · {}", dollars(bal), tr("not enough"))
                 } else {
-                    "This takes BuckMe".to_owned()
+                    tr("This takes BuckMe")
                 }
             } else {
-                format!("{from} {} · after {}", dollars(bal), dollars(bal - amount))
+                dotted(&[
+                    format!("{from} {}", dollars(bal)),
+                    t("after {price}", &[("price", &dollars(bal - amount))]),
+                ])
             };
             b.y += b.paragraph(x, b.y, w, &after, regular(13.0, MUTED), Align::Left);
         }
     }
     b.y += 14.0;
     let half = (w - 8.0) / 2.0;
+    let no = tr("Cancel");
+    let lines = [&no, &sheet.yes].map(|text| b.label(text, half, INK).len());
+    let high = lines[0].max(lines[1]) as f32 * 20.8 + 27.0;
     b.button(
         "sheet/no",
-        Rect::new(x, b.y, half, 47.8),
-        "Cancel",
+        Rect::new(x, b.y, half, high),
+        &no,
         Button::Ghost,
     );
     let color = if sheet.danger {
@@ -2266,11 +2320,11 @@ pub fn sheet(
     };
     b.button(
         "sheet/yes",
-        Rect::new(x + half + 8.0, b.y, half, 47.8),
+        Rect::new(x + half + 8.0, b.y, half, high),
         &sheet.yes,
         Button::Full(color),
     );
-    b.y += 47.8 + 16.0;
+    b.y += high + 16.0;
     let h = b.y;
     let rect = Rect::new(0.0, 0.0, PAGE_W, h);
     let under = [

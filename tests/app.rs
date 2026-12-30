@@ -5,6 +5,8 @@ use real_garages_vi::phone::app::{App, Screen};
 use real_garages_vi::phone::canvas::{Canvas, PIXEL_H, PIXEL_W};
 use serde_json::{Value, json};
 
+const APP: &str = "scripts/real_garages_phone/apps/sunshine";
+
 /// The app with a script that answers `ssr.status` with `status`.
 struct Phone {
     app: App,
@@ -20,7 +22,7 @@ impl Phone {
     fn new(status: Value) -> Self {
         let marv = include_bytes!("../scripts/real_garages_phone/apps/sunshine/marv.png");
         let mut phone = Self {
-            app: App::new(0.0, 1),
+            app: App::new(0.0, 1, APP.into()),
             canvas: Canvas::new(Some(marv)),
             now: 0.0,
             status,
@@ -602,7 +604,7 @@ fn closed_without_a_story_or_a_script() {
 
     // nobody answers at all
     let mut canvas = Canvas::new(None);
-    let mut app = App::new(0.0, 1);
+    let mut app = App::new(0.0, 1, APP.into());
     app.tick(0.0, &canvas.fonts);
     assert_eq!(app.screen(), None);
     assert!(app.draw(&mut canvas));
@@ -1090,4 +1092,104 @@ fn moving_to_another_space() {
     p.status = with(json!({"cars": pack(&all)}));
     p.pass(1.6);
     assert_eq!(p.app.screen(), Some(Screen::Car));
+}
+
+/// Upstream's words, as `tools/release.py lib` fetched them.
+fn words(code: &str) -> Value {
+    let file = format!("{APP}/lang/{code}.json");
+    let text = std::fs::read(&file).expect("the languages: python3 tools/release.py lib");
+    serde_json::from_slice(&text).unwrap()
+}
+
+#[test]
+fn it_speaks_the_scripts_language() {
+    for code in ["fr", "es"] {
+        let words = words(code);
+        let said = |english: &str| words[english].as_str().unwrap().to_owned();
+        let own = json!({"lang": code, "lang_choice": "auto", "lang_game": code});
+        let mut p = Phone::new(with(own.clone()));
+        p.shot(&format!("{code}_home"));
+        p.press("a");
+        let sheet = p.app.asking().unwrap();
+        assert_eq!(sheet.kicker, said("Sunshine Registry"));
+        assert_ne!(sheet.kicker, "Sunshine Registry");
+        assert_eq!(
+            sheet.title,
+            said("Register the {car}?").replace("{car}", "Grotti Cheetah")
+        );
+        p.shot(&format!("{code}_sheet"));
+        p.press("b");
+        for (key, name) in [
+            ("home/car/4", "car"),
+            ("home/lot/ocean", "lot"),
+            ("home/market", "market"),
+            ("home/mail", "mail"),
+            ("home/spend", "spend"),
+            ("home/tools", "about"),
+        ] {
+            p.down_to(key);
+            p.shot(&format!("{code}_home_{name}"));
+            p.press("a");
+            p.shot(&format!("{code}_{name}"));
+            p.press("b");
+        }
+        let mut p = Phone::new(with(
+            json!({"lang": code, "llc": false, "current": null, "cars": pack(&many_cars())}),
+        ));
+        p.down_to("home/all");
+        p.press("a up right right a");
+        p.shot(&format!("{code}_all"));
+        p.press("b");
+        p.down_to("home/letter");
+        p.press("a");
+        p.shot(&format!("{code}_letter"));
+
+        // back to English while it's open
+        p.status = status();
+        p.status["lang"] = "en".into();
+        p.press("b");
+        p.pass(1.6);
+        p.press(&"up ".repeat(12));
+        p.press("a");
+        assert_eq!(p.app.asking().unwrap().kicker, "Sunshine Registry");
+    }
+}
+
+#[test]
+fn settings_chooses_the_language() {
+    let mut p = Phone::new(with(
+        json!({"lang": "fr", "lang_choice": "fr", "lang_game": false}),
+    ));
+    p.down_to("home/settings");
+    p.press("a");
+    p.down_to("settings/lang-auto");
+    p.down_to("settings/lang-fr");
+    p.shot("settings_language");
+    p.press("down a");
+    let (id, name, args) = p.call();
+    assert_eq!((name.as_str(), &args), ("ssr.set_language", &json!(["es"])));
+    p.status = with(json!({"lang": "es", "lang_choice": "es", "lang_game": false}));
+    p.reply(id, true, p.status.clone());
+    assert_eq!(p.app.focus(), Some("settings/lang-es"));
+    p.shot("settings_language_es");
+}
+
+#[test]
+fn a_language_it_hasnt_got_stays_english() {
+    let mut canvas = Canvas::new(None);
+    let mut app = App::new(0.0, 1, APP.into());
+    app.tick(0.0, &canvas.fonts);
+    let asked = app.take_messages();
+    let id = asked.iter().find(|m| m["fn"] == "ssr.status").unwrap()["id"].clone();
+    let m = json!({"t": "reply", "id": id, "ok": true, "v": with(json!({"lang": "de"}))});
+    app.message(0.1, &m, &canvas.fonts);
+    assert_eq!(app.screen(), Some(Screen::Home));
+    let logs = app.take_logs();
+    assert!(
+        logs.len() == 1 && logs[0].starts_with("no words for de"),
+        "{logs:?}"
+    );
+    app.message(0.2, &json!({"t": "pad", "b": "a"}), &canvas.fonts);
+    assert_eq!(app.asking().unwrap().yes, "Pay & Register");
+    assert!(app.draw(&mut canvas));
 }

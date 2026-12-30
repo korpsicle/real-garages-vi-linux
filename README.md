@@ -16,6 +16,8 @@ this repository.
 - **Sunshine**, an app on the phone: your vehicles and where they are, sorted by lot, name, type or newest, lots for sale,
   deliveries, what you've spent, per-save text settings, and messages from Marv Tolliver, attorney at law. Start with a free space in Key Lento and one
   free registration, then form your LLC to expand.
+- **In English, French and Spanish**: the app, Marv and Rafi speak the title's language, or the one you pick in the app's
+  Settings.
 - **Lots, marinas and an airfield** to buy, marked on the pause map. A registered vehicle gets a space of its own and stays as
   you left it, with paint, parts, wear and body damage, through saves and reloads. Eligible boats can also carry usable scuba
   gear on deck, added during registration or later from the boat's page.
@@ -67,7 +69,7 @@ may appear on the second home page.
   search.
 - Upstream shows its phone app with a hidden web browser. Here the library draws the same app itself, so no browser is needed.
 - The settings are PengVIn's instead of a file.
-- The scripts in `scripts/lib` are upstream's own, fetched unchanged from its 0.30.1 release when the mod is installed.
+- The scripts in `scripts/lib` and the app's languages are upstream's own, fetched unchanged from its 0.30.1 release when the mod is installed.
   `real_garages_garage.luau` and `real_garages_phone.luau` have small changes for the above. (If the native library ever
   fails to load, upstream error notices from `scripts/lib` may mention upstream's `.asi` plugin names.)
 

@@ -216,7 +216,7 @@ pub enum Op {
     /// Marv's stamp: a framed word, turned 12 degrees to the left around its middle.
     Stamp {
         rect: Rect,
-        text: &'static str,
+        text: Rc<str>,
         style: TextStyle,
     },
 }
