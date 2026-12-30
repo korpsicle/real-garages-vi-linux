@@ -63,9 +63,9 @@ aren't delivered: you fly them in and out.
 
 ### Your loadout in every trunk
 
-Each Sunshine car's trunk has the title's own gear crate and Loadout: swap guns and clothes there. **Motorcycles** do the same at
-the back, without a crate. Box trucks, armored trucks and SUVs that have no trunk by themselves get one too, if they have a
-working rear door.
+Each Sunshine car's trunk has the title's own gear crate and Loadout: swap guns and clothes there. **Motorcycles** have the
+full Loadout too, at the back and without a crate: change clothes there, not only guns. Box trucks, armored trucks and SUVs that
+have no trunk by themselves get one too, if they have a working rear door.
 
 **Loot stays in the trunk:** bags of cash, jewelry and the rest that you leave there are kept in your save, and a parked car with
 loot in it is marked on the map.
