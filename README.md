@@ -1,5 +1,8 @@
 # Real Garages VI for Linux (PengVIn)
 
+> **Not ready yet.** This repository is new and has no release to install. We're bringing the port up to date with the Windows
+> version first. Until then, install Real Garages VI from PengVIn's community mod catalog, which has the port at 0.23.1.
+
 Expanded garages, run in the title by **Sunshine Storage & Registry**: form a company with a lawyer, buy lots, marinas and an
 airfield from an app on the phone, register your cars, boats and aircraft there, and they stay parked for real. Walk up and
 drive one away, or have it brought to you, repaired.
@@ -73,10 +76,12 @@ their spaces; install it again and everything is back.
 
 ## Building it yourself
 
-The build needs a C++20 compiler. `scripts/lib` isn't in this repository: unpack `scripts/lib` from
-[real-garages-vi-0.23.1.zip](https://github.com/korpsicle/real-garages-vi/releases/tag/v0.23.1) into this folder's `scripts`
-before you install a build of your own, or the mod stays off and says so in the log.
+The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same for every pull request
+([build.yml](.github/workflows/build.yml)) and keeps the zip with the run for 14 days.
 
+- `python3 tools/release.py lib` first: `scripts/lib` isn't in this repository. It comes from the Real Garages VI release named in
+  [tools/upstream.toml](tools/upstream.toml); without it the mod stays off and says so in the log.
+- `cargo build --release --locked`, then `python3 tools/release.py zip`, makes the zip in `dist`.
 - `cargo test --release --locked` runs the library's tests: the plugins against a stand-in for VISE and the title, and the app.
   `RGVI_PREVIEW=<folder>` with it saves pictures of the app's screens there.
 - `sh tests/luau/run.sh` compiles the scripts and tests the phone script.
