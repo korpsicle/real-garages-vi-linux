@@ -13,6 +13,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <pthread.h>
 #include <string>
 #include <sys/mman.h>
 #include <sys/syscall.h>
@@ -51,6 +52,7 @@ constexpr uint64_t kArea = 0x05289370, kHandle = 0x007BA630, kStory = 0x05EA66C0
                    kPlate0 = 0x04EC8C40, kPlate1 = 0x0037D880, kPlate2 = 0x0047EB00, kPlate3 = 0x014F3860, kPlate4 = 0x03D3B2B0,
                    kPlate5 = 0x012941F0,
                    kStepper = 0x00D95330, kStep = 0x00D95960, kSetup = 0x0582FD40, kVeh = 0x00D35050,
+                   kStored = 0x04501F40, kIsBike = 0x0213BE40,
                    kFilter = 0x04AAD3A0, kPedPart = 0x04DA10F0, kSeats = 0x04DB6280, kOccupant = 0x04DB6390;
 constexpr size_t kImage = 0x0B000000;
 
@@ -94,6 +96,10 @@ const std::map<uint64_t, Bytes> title_bytes{
     {kInfo, {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B, 0x44, 0x8B, 0x15}},
     {kStore, {0x56, 0x53, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8B, 0x01, 0x48, 0x8B, 0x49, 0x08, 0x48, 0x89, 0x44, 0x24, 0x28,
               0x48, 0x89, 0x4C, 0x24, 0x30, 0x48, 0x85, 0xC0, 0x74, 0x11}},
+    {kStored, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x79, 0x10, 0x00, 0x48, 0x89, 0xCE, 0x78, 0x37,
+               0x48, 0x8D, 0x3D, 0x89, 0x25, 0x5D, 0x06, 0x48, 0x89, 0xF9, 0xE8, 0xE1, 0x2B, 0xB0, 0xFB, 0x48}},
+    {kIsBike, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x31, 0xD2, 0x45, 0x31, 0xC0, 0x31, 0xF6, 0xE8, 0xBF, 0x39, 0xF8,
+               0xFD, 0x48, 0x85, 0xC0, 0x75, 0x08, 0x89, 0xF0, 0x48, 0x83, 0xC4, 0x20, 0x5E, 0xC3, 0x8A, 0x88}},
     {kFilter, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x0F, 0xB6,
                0x81, 0xFA, 0x00, 0x00, 0x00, 0x44, 0x89, 0xC6, 0x89, 0xD3, 0x48, 0x89, 0xCF, 0x41, 0xF7, 0xC0, 0x00, 0x70,
                0x00, 0x00}},
@@ -217,6 +223,21 @@ RG_MSABI uint64_t title_tag_index(uint32_t, uint64_t, uint32_t, uint32_t tag) { 
 RG_MSABI int title_entry(void*, int type) { return type == 9 ? 2 : -1; }
 RG_MSABI uint64_t title_allows(uint8_t*) { LOSE_REGISTERS(); ++originals; return 0; }
 RG_MSABI uint64_t title_store(const uint64_t*, uint32_t flag) { LOSE_REGISTERS(); ++originals; return 100 + flag; }
+// What the script of the Loadout's wheel asks: which vehicle you're at, then whether its model is a motorcycle.
+struct Call {
+    uint64_t* args;
+    uint64_t* result;
+};
+int stored_car = -1;
+RG_MSABI void title_stored(Call* call)
+{
+    LOSE_REGISTERS();
+    ++originals;
+    if (!call || !call->result) return;
+    if (stored_car < 0) std::memset(call->result, 0, 16);
+    else std::memcpy(call->result, cars[stored_car].handle, 16);
+}
+RG_MSABI uint64_t title_is_bike(uint64_t) { LOSE_REGISTERS(); ++originals; return 1; }
 // The filter of the title's vehicle search: like the title's, it takes the components for granted.
 struct Ped {
     alignas(8) uint8_t raw[0x100]{}, part[0x700]{};
@@ -493,10 +514,20 @@ vise_status_t VISE_CALL host_hook(void*, const vise_hook_desc_v1* d, vise_handle
                    : d->target_rva == kAllows  ? reinterpret_cast<void*>(title_allows)
                    : d->target_rva == kFilter  ? reinterpret_cast<void*>(title_filter)
                    : d->target_rva == kStepper ? reinterpret_cast<void*>(title_stepper)
+                   : d->target_rva == kStored  ? reinterpret_cast<void*>(title_stored)
+                   : d->target_rva == kIsBike  ? reinterpret_cast<void*>(title_is_bike)
                                                : reinterpret_cast<void*>(title_store);
     h->id = d->target_rva;
     return VISE_OK;
 }
+
+// What the title was asked for with a native: its arguments, and the 0x50 bytes the second one points at.
+struct NativeAsked {
+    uint64_t hash, inventory;
+    Bytes request;
+};
+std::vector<NativeAsked> natives;
+bool in_tick = false;
 
 const vise_host_api_v1* vise_host()
 {
@@ -522,6 +553,12 @@ const vise_host_api_v1* vise_host()
             return VISE_OK;
         };
         a.register_hook = host_hook;
+        a.invoke_native = [](void*, uint64_t hash, vise_native_ctx_v1* c) {
+            CHECK(in_tick && c->arg_count == 2);
+            const auto* r = reinterpret_cast<const uint8_t*>(c->args[1]);
+            natives.push_back({hash, c->args[0], Bytes(r, r + 0x50)});
+            return VISE_OK;
+        };
         a.target_image = [](void*, vise_target_image_info_v1* i) {
             i->base_address = reinterpret_cast<uint64_t>(image);
             return VISE_OK;
@@ -565,7 +602,9 @@ void start()
 }
 void tick()
 {
+    in_tick = true;
     for (const auto& [fn, user] : ticks) fn(user, 0.016);
+    in_tick = false;
 }
 void send(const std::string& name, const std::string& payload)
 {
@@ -608,11 +647,11 @@ std::string list(const char* key, std::initializer_list<int> which)
 void everything_is_put_in_place()
 {
     start();
-    CHECK(hooks.size() == 5 && hooks.count(kFilter) && hooks.count(kArea) && hooks.count(kAllows) && hooks.count(kStore) &&
+    CHECK(hooks.size() == 7 && hooks.count(kStored) && hooks.count(kIsBike) && hooks.count(kFilter) && hooks.count(kArea) && hooks.count(kAllows) && hooks.count(kStore) &&
           hooks.count(kStepper));
     CHECK(heard("rgvi.jammer.ready") == R"({"version":"1.0.0"})");
     CHECK(heard("rgvi.loadout.ready") ==
-          R"({"version":"2.9.0","on":true,"parts":true,"armored_vehicles":false,"everything_free":false,"price_multiplier":1.0000,"keeps":true})");
+          R"({"version":"2.12.0","on":true,"parts":true,"armored_vehicles":false,"everything_free":false,"price_multiplier":1.0000,"keeps":true,"items":true})");
     CHECK(heard("rgvi.perf.ready") == R"({"version":"1.0.0","on":true})");
     CHECK(phone_running == 1 && !logged("isn't") && !logged("aren't"));
     // a script that starts later asks
@@ -680,6 +719,14 @@ void detours_keep_the_titles_registers()
     CHECK(originals == 4);
     CHECK(keeps_registers(hooks[kFilter].detour, u(cars[0].raw), 7) && originals == 5);
     CHECK(keeps_registers(hooks[kStepper].detour, 0, 0) && originals == 6);
+    // a Sunshine motorcycle, so both go all the way through
+    send("rgvi.loadout", "{" + list("bikes", {1}) + "}");
+    stored_car = 1;
+    uint64_t found[2]{};
+    Call call{nullptr, found};
+    CHECK(keeps_registers(hooks[kStored].detour, u(&call), 0) && originals == 7);
+    CHECK(keeps_registers(hooks[kIsBike].detour, 0x1001, 0) && originals == 7); // answered for the title
+    CHECK(keeps_registers(hooks[kIsBike].detour, 0x1001, 0) && originals == 8);
 }
 
 void the_jammer_answers_in_its_zone()
@@ -784,6 +831,82 @@ void vehicles_get_the_loadout()
     CHECK(cars[0].model.at<uint32_t>(0x36C) == 0x55); // it had a trunk
     send("rgvi.loadout", R"({"cars":["zz",")");
     send("rgvi.loadout", "");
+}
+
+void motorcycles_get_a_wheel_with_clothes()
+{
+    start();
+    const auto stored = hooked<RG_MSABI void(Call*)>(kStored);
+    const auto is_bike = hooked<RG_MSABI uint64_t(uint64_t)>(kIsBike);
+    uint64_t found[2]{};
+    Call call{nullptr, found};
+    const auto at = [&](int car) { stored_car = car; stored(&call); };
+    at(1);
+    CHECK(std::memcmp(found, cars[1].handle, 16) == 0 && is_bike(0x1001) == 1); // not one of ours yet
+    send("rgvi.loadout", "{" + list("cars", {0}) + "," + list("bikes", {1}) + "}");
+    at(1);
+    CHECK(is_bike(0x1001) == 0 && is_bike(0x1001) == 1); // the one question right after it
+    at(1);
+    CHECK(is_bike(0x1002) == 1 && is_bike(0x1001) == 1); // another model was asked about first
+    at(1);
+    skew += 1;
+    CHECK(is_bike(0x1001) == 1); // too late to be the wheel
+    at(0);
+    CHECK(is_bike(0x1000) == 1); // a car
+    at(1);
+    at(-1);
+    CHECK(is_bike(0x1001) == 1); // at nothing any more
+    at(1);
+    uint64_t elsewhere = 0;
+    pthread_t other;
+    struct Ask { decltype(is_bike) fn; uint64_t* out; } ask{is_bike, &elsewhere};
+    CHECK(pthread_create(&other, nullptr, [](void* a) -> void* {
+        const auto* q = static_cast<Ask*>(a);
+        *q->out = q->fn(0x1001);
+        return nullptr;
+    }, &ask) == 0 && pthread_join(other, nullptr) == 0);
+    CHECK(elsewhere == 1 && is_bike(0x1001) == 0); // another thread's question isn't the wheel's
+    Call empty{nullptr, nullptr};
+    at(1);
+    stored(&empty);
+    stored(nullptr);
+    CHECK(is_bike(0x1001) == 1);
+    cars[1].raw[0x30] = 1; // its handle names no vehicle now
+    at(1);
+    CHECK(is_bike(0x1001) == 1);
+    send("rgvi.loadout", "{" + list("cars", {0}) + "}");
+    CHECK(logged("a wheel with clothes"));
+}
+
+void loot_goes_into_a_trunk()
+{
+    start();
+    const auto add = [](const char* inventory, const char* quantity, const std::string& parent) {
+        send("rgvi.item.add", std::string(R"({"inventory":")") + inventory + R"(","parent":")" + parent +
+                                  R"(","slot":"11223344","item":"0CA7F00D","quantity":")" + quantity + "\"}");
+    };
+    const std::string parent = hex(cars[0].handle);
+    add("A2000001", "00000005", parent);
+    CHECK(natives.empty()); // only in a tick
+    add("A2000002", "00000001", parent); // one at a time
+    tick();
+    tick();
+    CHECK(natives.size() == 1 && natives[0].hash == 0x89A26B655BE4EE2Cull && natives[0].inventory == 0xA2000001);
+    const Bytes& r = natives[0].request;
+    const auto word = [&](size_t offset) { uint32_t v; std::memcpy(&v, r.data() + offset, 4); return v; };
+    CHECK(word(0x08) == 0x9E01FDAB && word(0x24) == 0x0CA7F00D && word(0x28) == 5 && word(0x3C) == 0x11223344 &&
+          word(0x40) == 0 && word(0x48) == 0 && std::memcmp(r.data() + 0x2C, cars[0].handle, 16) == 0);
+    uint64_t type = 0;
+    std::memcpy(&type, r.data(), 8);
+    CHECK(reinterpret_cast<const uint64_t*>(type)[2] == 0xD21B3990DF027728ull);
+    // never the player's inventory, no odd amounts, no half an id
+    add("A1000001", "00000005", parent);
+    add("A2000001", "00000000", parent);
+    add("A2000001", "FFFFFFFF", parent);
+    add("A2000001", "00000005", "12");
+    send("rgvi.item.add", "");
+    tick();
+    CHECK(natives.size() == 1);
 }
 
 void a_model_without_a_trunk_is_lent_one()
@@ -939,6 +1062,66 @@ void no_plate_holder_hides_the_tail()
     CHECK(names != orig_name && *reinterpret_cast<uint32_t*>(effect + 0x14) == 20 &&
           *reinterpret_cast<uint32_t*>(effect + 0x10) == 20 && names[0] == 0x40DB2A2F && names[1] == 0xDCD805B7);
     CHECK(logged("No Plate Holder is ready"));
+}
+
+// The title's list of parts with the chassis whose third link is the record of the doors in a vehicle's paint.
+struct Doors {
+    alignas(8) uint8_t table[0x30]{}, heap[0x200]{}, link[3][0x30]{}, record[0x30]{};
+    uint32_t offsets[1]{0x40};
+    uint8_t* links[3]{link[0], reinterpret_cast<uint8_t*>(0x123450), link[2]}; // the second leads nowhere
+    uint8_t own[2]{59, 60};
+    Doors()
+    {
+        table[0x20] = 1;
+        *reinterpret_cast<int32_t*>(table + 0x14) = 1;
+        *reinterpret_cast<const uint32_t**>(table + 0x18) = offsets;
+        uint8_t* entry = heap + 0x40;
+        entry[0x19] = 1;
+        *reinterpret_cast<uint32_t*>(entry + 0x20) = 0xFD02C3A6;
+        *reinterpret_cast<uint32_t*>(entry + 0x2C) = 3;
+        *reinterpret_cast<uint8_t***>(entry + 0x30) = links;
+        *reinterpret_cast<uint32_t*>(link[0] + 0x20) = 0x12345678;
+        *reinterpret_cast<uint32_t*>(link[2] + 0x20) = 0xAE3016CC;
+        *reinterpret_cast<uint8_t**>(link[2] + 0x10) = record;
+        *reinterpret_cast<uint32_t*>(record + 0x08) = 0xAE3016CC;
+        *reinterpret_cast<uint32_t*>(record + 0x10) = 0x87C4912B;
+        *reinterpret_cast<uint32_t*>(record + 0x18) = 2;
+        *reinterpret_cast<uint32_t*>(record + 0x1C) = 2;
+        *reinterpret_cast<uint8_t**>(record + 0x20) = own;
+        *reinterpret_cast<uint8_t**>(image + kPartTable) = table;
+        *reinterpret_cast<uint8_t**>(image + kPartHeap) = heap;
+    }
+    const uint8_t* pieces() const { return *reinterpret_cast<uint8_t* const*>(record + 0x20); }
+    uint32_t count() const { return *reinterpret_cast<const uint32_t*>(record + 0x1C); }
+};
+
+void door_paint_covers_the_rear_doors()
+{
+    start();
+    static Doors d;
+    skew += 2;
+    tick();
+    CHECK(d.count() == 4 && *reinterpret_cast<uint32_t*>(d.record + 0x18) == 4);
+    CHECK(d.pieces()[0] == 59 && d.pieces()[1] == 60 && d.pieces()[2] == 63 && d.pieces()[3] == 64);
+    CHECK(logged("covers the rear doors"));
+    log_text.clear();
+    skew += 2;
+    tick();
+    CHECK(d.count() == 4 && log_text.empty()); // done once
+}
+
+void another_door_record_is_left_alone()
+{
+    start();
+    static Doors d;
+    d.own[1] = 61;
+    skew += 2;
+    tick();
+    CHECK(d.count() == 2 && d.pieces() == d.own && logged("AE3016CC isn't as expected"));
+    d.own[1] = 60;
+    skew += 2;
+    tick();
+    CHECK(d.count() == 2); // not tried again
 }
 
 void loose_cargo_is_turned_back_on()
@@ -1109,6 +1292,8 @@ const std::map<std::string, void (*)()> cases{
     CASE(half_made_vehicles_are_not_searched),
     CASE(sunshine_vehicles_are_not_stored),
     CASE(vehicles_get_the_loadout),
+    CASE(motorcycles_get_a_wheel_with_clothes),
+    CASE(loot_goes_into_a_trunk),
     CASE(a_model_without_a_trunk_is_lent_one),
     CASE(big_models_are_allowed_while_named),
     CASE(models_without_a_size_get_one),
@@ -1118,6 +1303,8 @@ const std::map<std::string, void (*)()> cases{
     CASE(a_vehicles_preset_is_read),
     CASE(story_id_is_reported),
     CASE(no_plate_holder_hides_the_tail),
+    CASE(door_paint_covers_the_rear_doors),
+    CASE(another_door_record_is_left_alone),
     CASE(loose_cargo_is_turned_back_on),
     CASE(custom_plates_are_set_and_read),
     CASE(performance_is_measured),
