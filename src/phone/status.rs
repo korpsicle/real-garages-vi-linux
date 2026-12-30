@@ -285,6 +285,12 @@ pub struct Status {
     pub unread: f64,
     /// Which of Marv's texts the player wants: "all", "some" or "none".
     pub texts: String,
+    /// The language the script speaks: "en", "fr".
+    pub lang: String,
+    /// The one picked in the app; none when it's the game's.
+    pub lang_choice: Option<String>,
+    /// The game's; none when Sunshine isn't in it.
+    pub lang_game: Option<String>,
     pub platform: bool,
     pub notes: Vec<String>,
     pub current: Option<Offer>,
@@ -303,6 +309,7 @@ impl Status {
         if !yes(&v["open"]) {
             return Ok(Some(Self {
                 why: text(&v["why"]),
+                lang: text(&v["lang"]),
                 ..Self::default()
             }));
         }
@@ -364,6 +371,9 @@ impl Status {
             cars,
             messages: list(&part("messages")?).iter().map(message).collect(),
             unread: v["unread"].as_f64().unwrap_or(0.0),
+            lang: text(&v["lang"]),
+            lang_choice: some_text(&v["lang_choice"]).filter(|l| l != "auto"),
+            lang_game: some_text(&v["lang_game"]),
             texts: match some_text(&v["texts"]).as_deref() {
                 Some("some") => "some".to_owned(),
                 Some("none") => "none".to_owned(),
