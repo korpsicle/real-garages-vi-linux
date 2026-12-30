@@ -18,6 +18,7 @@ this repository.
   free registration, then form your LLC to expand.
 - **In English, French and Spanish**: the app, Marv and Rafi speak the title's language, or the one you pick in the app's
   Settings.
+- **Pictures** of the lots and of your vehicles. The vehicles' are the title's own, read from your copy: none are shipped.
 - **Lots, marinas and an airfield** to buy, marked on the pause map. A registered vehicle gets a space of its own and stays as
   you left it, with paint, parts, wear and body damage, through saves and reloads. Eligible boats can also carry usable scuba
   gear on deck, added during registration or later from the boat's page.
@@ -68,8 +69,10 @@ may appear on the second home page.
 - The title's search for the closest vehicle can fault on one that is only half made. The library keeps those out of the
   search.
 - Upstream shows its phone app with a hidden web browser. Here the library draws the same app itself, so no browser is needed.
+  It reads the title's pictures of vehicles straight from its files; if they can't be read, the app shows icons.
 - The settings are PengVIn's instead of a file.
-- The scripts in `scripts/lib` and the app's languages are upstream's own, fetched unchanged from its 0.30.1 release when the mod is installed.
+- The scripts in `scripts/lib`, and the app's languages and pictures of the lots, are upstream's own, fetched unchanged from
+  its 0.30.1 release when the mod is installed.
   `real_garages_garage.luau` and `real_garages_phone.luau` have small changes for the above. (If the native library ever
   fails to load, upstream error notices from `scripts/lib` may mention upstream's `.asi` plugin names.)
 
@@ -83,7 +86,7 @@ their spaces; install it again and everything is back.
 The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same for every pull request
 ([build.yml](.github/workflows/build.yml)) and keeps the zip with the run for 14 days.
 
-- `python3 tools/release.py lib` first: `scripts/lib` isn't in this repository. It comes from the Real Garages VI release named in
+- `python3 tools/release.py lib` first: `scripts/lib` and the app's `lang` and `lots` aren't in this repository. They come from the Real Garages VI release named in
   [tools/upstream.toml](tools/upstream.toml); without it the mod stays off and says so in the log.
 - `cargo build --release --locked`, then `python3 tools/release.py zip`, makes the zip in `dist`.
 - `cargo test --release --locked` runs the library's tests: the plugins against a stand-in for VISE and the title, and the app.
@@ -100,6 +103,8 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
   menu actions follows Swoy's [pull request](https://github.com/dazacode/phone-kit/pull/7) to phone-kit.
 - Vehicle models, mod slots, part names and presets, and the reader of a car's parts:
   [Kerosene](https://github.com/ACDevkit/Kerosene), MIT ([LICENSE-Kerosene.txt](LICENSE-Kerosene.txt)).
+- The reader of the title's pictures of vehicles: Kerosene's too, a port of [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs)
+  by Ahmet Dedeler, with tables from Microsoft's silicon-rans, MIT ([LICENSE-picture-reader.txt](LICENSE-picture-reader.txt)).
 - [VISE](https://github.com/letilav0/VISE) by letilav0, MIT ([LICENSE-VISE.txt](LICENSE-VISE.txt)).
 - **pengvin-mod** native mod ABI SDK, MIT ([sdk/pengvin-mod/LICENSE](sdk/pengvin-mod/LICENSE)).
 - Registration fees: [the vehicle list](https://github.com/korpsicle/real-garages-vi#credits) upstream names.

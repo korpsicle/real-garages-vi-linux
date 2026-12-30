@@ -57,5 +57,6 @@ cases!(
     pictures_go_to_the_phone,
     pictures_in_use_are_released_later,
     messages_go_to_the_app,
+    a_vehicles_picture_is_read,
     nothing_runs_after_the_end,
 );

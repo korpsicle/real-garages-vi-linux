@@ -10,6 +10,7 @@ use tiny_skia::{
 };
 
 use super::icons;
+use super::pictures::{Picture, Pictures};
 
 /// The page's size in CSS pixels, as upstream's page has it; the picture is twice that.
 pub const PAGE_W: f32 = 345.0;
@@ -169,11 +170,6 @@ pub struct Border {
     pub dashed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Picture {
-    Marv,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
     /// A rectangle with rounded corners (top left, top right, bottom right, bottom left); the border is inside it.
@@ -204,15 +200,16 @@ pub enum Op {
         color: Color,
         flip: bool,
     },
+    /// Marv, round.
+    Marv { rect: Rect },
+    /// Over what stands in for it.
     Picture {
         which: Picture,
         rect: Rect,
+        radii: [f32; 4],
     },
     /// The painted lines of a lot: thin leaning stripes.
-    Stripes {
-        rect: Rect,
-        color: Color,
-    },
+    Stripes { rect: Rect, color: Color },
     /// Marv's stamp: a framed word, turned 12 degrees to the left around its middle.
     Stamp {
         rect: Rect,
@@ -239,6 +236,7 @@ impl Op {
             }
             Self::Text { x, .. } => *x += by,
             Self::Icon { rect, .. }
+            | Self::Marv { rect }
             | Self::Picture { rect, .. }
             | Self::Stripes { rect, .. }
             | Self::Stamp { rect, .. } => rect.x += by,
@@ -250,6 +248,7 @@ impl Op {
         match self {
             Self::Box { rect, .. }
             | Self::Icon { rect, .. }
+            | Self::Marv { rect }
             | Self::Picture { rect, .. }
             | Self::Stripes { rect, .. } => (rect.y - 2.0, rect.bottom() + 2.0),
             Self::Shadow { rect, blur, .. } => (rect.y - blur - 1.0, rect.bottom() + blur + 1.0),
@@ -471,6 +470,7 @@ pub struct Canvas {
     pub fonts: Fonts,
     icons: HashMap<&'static str, Rc<icons::Icon>>,
     marv: Option<Pixmap>,
+    pictures: Option<Pictures>,
     wall: Pixmap,
     pixels: Pixmap,
 }
@@ -482,9 +482,21 @@ impl Canvas {
             fonts: Fonts::new(),
             icons: HashMap::new(),
             marv: marv.and_then(|png| Pixmap::decode_png(png).ok()),
+            pictures: None,
             wall: wallpaper(),
             pixels: Pixmap::new(PIXEL_W, PIXEL_H).expect("a size above zero"),
         }
+    }
+
+    /// With the pictures of lots and vehicles; without them there are only drawings.
+    pub fn with_pictures(mut self, pictures: Pictures) -> Self {
+        self.pictures = Some(pictures);
+        self
+    }
+
+    /// Is there a picture that wasn't there when the app was last drawn?
+    pub fn arrived(&mut self) -> bool {
+        self.pictures.as_mut().is_some_and(Pictures::arrived)
     }
 
     /// RGBA, 8 bits each, row by row. Every pixel is opaque.
@@ -498,6 +510,9 @@ impl Canvas {
 
     /// The wallpaper, which moves with the page.
     pub fn background(&mut self, scroll: f32) {
+        if let Some(pictures) = &mut self.pictures {
+            pictures.next();
+        }
         let side = self.wall.width() as usize;
         let shift = (scroll * SCALE).round() as i64;
         let from = self.wall.data();
@@ -552,10 +567,8 @@ impl Canvas {
                     color,
                     flip,
                 } => self.icon(name, *rect, *color, *flip, dy),
-                Op::Picture {
-                    which: Picture::Marv,
-                    rect,
-                } => self.marv(*rect, dy),
+                Op::Marv { rect } => self.marv(*rect, dy),
+                Op::Picture { which, rect, radii } => self.picture(which, *rect, *radii, dy),
                 Op::Stripes { rect, color } => self.stripes(*rect, *color, dy),
                 Op::Stamp { rect, text, style } => self.stamp(*rect, text, style, dy),
             }
@@ -793,6 +806,34 @@ impl Canvas {
                 Transform::from_scale(side, side).post_translate(rect.x, rect.y),
             );
         }
+        self.pixels
+            .fill_path(&path, &paint, FillRule::Winding, at, None);
+    }
+
+    fn picture(&mut self, which: &Picture, rect: Rect, radii: [f32; 4], dy: f32) {
+        let size = |side: f32| (side * SCALE).round() as u32;
+        let found = self
+            .pictures
+            .as_mut()
+            .and_then(|all| all.get(which, size(rect.w), size(rect.h)));
+        let (Some(picture), Some(path)) = (found, rounded_path(rect, radii)) else {
+            return;
+        };
+        let paint = Paint {
+            shader: tiny_skia::Pattern::new(
+                picture.as_ref(),
+                SpreadMode::Pad,
+                tiny_skia::FilterQuality::Bilinear,
+                1.0,
+                Transform::from_scale(
+                    rect.w / picture.width() as f32,
+                    rect.h / picture.height() as f32,
+                )
+                .post_translate(rect.x, rect.y),
+            ),
+            ..Paint::default()
+        };
+        let at = Transform::from_translate(0.0, dy).post_scale(SCALE, SCALE);
         self.pixels
             .fill_path(&path, &paint, FillRule::Winding, at, None);
     }

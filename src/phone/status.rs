@@ -1,5 +1,7 @@
 //! What the main script answers to `ssr.status`, read leniently: a field of the wrong kind counts as missing.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
 /// An empty Luau table arrives as `{}` rather than `[]`, and one with gaps as an object: every list is read through
@@ -115,6 +117,8 @@ pub struct Car {
     pub sends: Option<String>,
     /// Scuba gear status for an eligible boat: "has", "add", or "swap".
     pub scuba: Option<String>,
+    /// Its model, whose picture the title has.
+    pub pic: Option<Arc<str>>,
 }
 
 /// Scuba gear offered alongside a boat's registration.
@@ -465,6 +469,7 @@ fn car(v: &Value) -> Car {
         spent: v["spent"].as_f64().unwrap_or(0.0),
         sends: some_text(&v["sends"]),
         scuba: some_text(&v["scuba"]),
+        pic: some_text(&v["pic"]).map(Arc::from),
     }
 }
 

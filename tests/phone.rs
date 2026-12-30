@@ -41,6 +41,7 @@ fn opens_draws_answers_and_closes() {
     let outside = Outside {
         send: |m| SENT.lock().unwrap().push(m.clone()),
         log: |line| panic!("the app says: {line}"),
+        vehicles: |_| None,
     };
     let mut phone = Phone::start(PathBuf::from(env!("CARGO_MANIFEST_DIR")), outside).unwrap();
     let apps = sent(|m| m["t"] == "apps");

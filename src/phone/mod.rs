@@ -5,6 +5,7 @@
 pub mod app;
 pub mod canvas;
 pub mod icons;
+pub mod pictures;
 pub mod status;
 mod text;
 pub mod view;
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 
 use app::App;
 use canvas::{Canvas, PIXEL_H, PIXEL_W};
+use pictures::{Pictures, Vehicles};
 
 /// The one app upstream ships.
 const APP: &str = "sunshine";
@@ -68,6 +70,7 @@ pub struct Outside {
     /// Sends a message to the phone script. From any thread.
     pub send: fn(&Value),
     pub log: fn(&str),
+    pub vehicles: Vehicles,
 }
 
 enum Order {
@@ -207,11 +210,16 @@ fn run(inbox: &Receiver<Order>, shared: &Shared, folder: &std::path::Path, outsi
                     Order::Open(session) => {
                         close(&mut open, &mut next_call);
                         canvas.get_or_insert_with(|| {
-                            Canvas::new(
-                                std::fs::read(folder.join(FILES).join("marv.png"))
-                                    .ok()
-                                    .as_deref(),
-                            )
+                            let files = folder.join(FILES);
+                            let marv = std::fs::read(files.join("marv.png")).ok();
+                            let canvas = Canvas::new(marv.as_deref());
+                            match Pictures::start(files.join("lots"), outside.vehicles) {
+                                Ok(pictures) => canvas.with_pictures(pictures),
+                                Err(e) => {
+                                    (outside.log)(&format!("no thread for the pictures ({e})"));
+                                    canvas
+                                }
+                            }
                         });
                         open = Some(Open {
                             session,
