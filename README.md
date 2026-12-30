@@ -51,7 +51,8 @@ Backwoods Camp or Dino Golf), and buses, semis and anything bigger go to Caladiu
 
 **Marinas for your boats:** two cheap slips at the far end of Peacock Bay's Pier 2, and the Admiral's Berth at Manatee Harbor on
 Penmarch Isle, big enough for the largest ship there is. The state doesn't register boats, so Marv documents them at $500 a foot.
-For $1,500 more, 19 kinds of boat carry scuba gear, ready to dive. Your boat waits at anchor in its slip, and Rafi brings it
+For $1,500 more, 19 kinds of boat carry scuba gear on deck, ready to dive: add it during registration, or later from the
+boat's page. Your boat waits at anchor in its slip, and Rafi brings it
 round by water when you call.
 
 ![Airfield](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/header-airfield.jpg)
@@ -106,14 +107,16 @@ Prefer Wild Hog Point untouched? The app's Settings take the platform and the sh
 
 <table>
   <tr>
-    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-marv-letter.jpg" alt="Marv Tolliver's letter in the Sunshine app" width="200"></td>
-    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-vehicles.jpg" alt="My Vehicles: registered cars and where they're kept" width="200"></td>
-    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-vehicle.jpg" alt="A vehicle's page: status, lot, condition, delivery" width="200"></td>
-    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-marv-rafi.jpg" alt="Marv's message offering Rafi, driver and mechanic" width="200"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-marv-letter.jpg" alt="Marv Tolliver's letter in the Sunshine app" width="160"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-home.jpg" alt="Home: what's out and your lots, side by side" width="160"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-vehicles.jpg" alt="All Vehicles: every registered vehicle, sorted by lot" width="160"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-vehicle.jpg" alt="A vehicle's page: status, lot, condition, delivery" width="160"></td>
+    <td><img src="https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/app-marv-rafi.jpg" alt="Marv's message offering Rafi, driver and mechanic" width="160"></td>
   </tr>
   <tr>
     <td align="center">Marv's letter</td>
-    <td align="center">Your vehicles</td>
+    <td align="center">Home</td>
+    <td align="center">All Vehicles</td>
     <td align="center">One vehicle</td>
     <td align="center">Marv offers Rafi</td>
   </tr>
