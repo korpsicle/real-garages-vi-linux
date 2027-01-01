@@ -1,8 +1,5 @@
 # Real Garages VI for Linux (PengVIn)
 
-> **Not ready yet.** This repository is new and has no release to install. We're bringing the port up to date with the Windows
-> version first. Until then, install Real Garages VI from PengVIn's community mod catalog, which has the port at 0.23.1.
-
 ![Real Garages VI: lots, marinas, an airfield and Rafi's Garage](https://raw.githubusercontent.com/korpsicle/real-garages-vi/main/docs/images/hero-features.jpg)
 
 Expanded garages, run in the title by **Sunshine Storage & Registry**: form a company with a lawyer, buy lots, marinas and an
