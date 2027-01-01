@@ -8,9 +8,10 @@
 // every time it names them, so a car the game recreates gets them back. The bits live on the car, not in the save.
 //
 // Events (VISE event bus, JSON payloads):
-//   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..]}: script handles (16 bytes each, as hex)
+//   rgvi.loadout        in   {"cars":["<32 hex>",..],"bikes":["<32 hex>",..],"bare":[..],"hide":[..]}: script handles (16 bytes each, as hex)
 //                            of Sunshine vehicles. Cars get all three bits, bikes the Loadout and swap bits (no crate)
-//                            and a wheel with clothes (2.11.0).
+//                            and a wheel with clothes (2.11.0). Bare: cars whose trunk shows nothing, no crate and no
+//                            tarp over loot; hide: the same without a Loadout (2.14.0).
 //   rgvi.own            in   {"cars":["<32 hex>",..]}: every Sunshine vehicle in the world, of any kind. The game doesn't
 //                            store these when you leave one, so it puts no copy of it back (2.3.0)
 //   rgvi.loadout.hello  in   any: answered with rgvi.loadout.ready
@@ -40,6 +41,12 @@
 //   rgvi.story.ask      in   any: answered with rgvi.story (2.5.0)
 //   rgvi.story          out  {"id":"<16 hex>"}: the game's own id of the story being played, zeros when there is none
 //
+//   rgvi.vehicles       out  {"at":1,"of":n,"list":[{"file":"..","model":"..","name":"..","category":"..","price":"..","register":"..","trunk_loadout":"..","trunk_loot_visible":"..",
+//                            "other":"..","pic":true,"bad_pic":true},..]}, with each answer to rgvi.loadout.hello: the makers' files of custom vehicles
+//
+// 2.14.0: trunk_loadout and trunk_loot_visible in a custom vehicle's file; a trunk that shows nothing. The game's trunk
+// filler (fn 0x14411A230) makes the crate and the tarp, and passes over the tarp when lock +0x18 has 0x80 (docs/research/trunk-stash.md).
+// 2.13.0: custom vehicles: their makers' files for the scripts, lines as they are (lib/real_garages_customs decides what counts). Read in src/vehicles.rs.
 // 2.12.0: the rear doors in Door Material and Two-Tone at Rafi's. What a vehicle's paint calls its doors is a list of pieces its chassis
 // brings: 59, 60 (front), 63 and 64 (rear) on 86 models, only the front ones on 98, four-door ones among them (Caracara 4x4). Those
 // 98 share one record: it's given the longer list in memory, while the game runs (docs/research/mod-parts.md, "Panels").
@@ -89,7 +96,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "2.12.0";
+constexpr const char* kVersion = "2.14.0";
 
 // fn 0x1407BA630: entity from a script handle (16 bytes), or null; checks the entity class itself.
 constexpr uint64_t kEntityFromHandleRva = 0x007BA630;
@@ -110,6 +117,8 @@ constexpr uint8_t kLockComponentStart[] = {0xB8, 0x11, 0x05, 0x00, 0x00, 0x48, 0
 constexpr uint32_t kLoadoutBit = 0x20000; // word +0x14
 constexpr uint32_t kSwapBit = 0x2000;     // word +0x18
 constexpr uint32_t kCrateBit = 0x8;       // word +0x18
+constexpr uint32_t kNoTarpBit = 0x80;     // word +0x18
+enum class Trunk { Car, Bike, Bare, Hide };
 constexpr uint8_t kVehicleType = 2;       // entity +0x30
 
 // fn 0x144E68150: the CVehicleModComponent of an ECS id (the ECS accessor Kerosene calls compC1E), or null.
@@ -487,7 +496,7 @@ uint8_t* vehicle(const uint8_t handle[16])
 }
 
 // Sets the bits on one vehicle; returns whether it was a vehicle with the component.
-bool apply(const uint8_t handle[16], bool bike)
+bool apply(const uint8_t handle[16], Trunk kind)
 {
     auto* e = vehicle(handle);
     if (!e) return false;
@@ -495,10 +504,15 @@ bool apply(const uint8_t handle[16], bool bike)
     if (!rg::readable(lock, 0x1C, true)) return false;
     auto* w14 = reinterpret_cast<volatile uint32_t*>(lock + 0x14);
     auto* w18 = reinterpret_cast<volatile uint32_t*>(lock + 0x18);
-    const uint32_t want18 = bike ? kSwapBit : (kSwapBit | kCrateBit);
+    if (kind == Trunk::Bare || kind == Trunk::Hide) {
+        const uint32_t now18 = *w18;
+        if ((now18 & (kNoTarpBit | kCrateBit)) != kNoTarpBit) *w18 = (now18 | kNoTarpBit) & ~kCrateBit;
+        if (kind == Trunk::Hide) return true;
+    }
+    const uint32_t want18 = kind == Trunk::Car ? (kSwapBit | kCrateBit) : kSwapBit;
     if ((*w14 & kLoadoutBit) != kLoadoutBit) *w14 = *w14 | kLoadoutBit;
     if ((*w18 & want18) != want18) *w18 = *w18 | want18;
-    if (!bike) give_trunk(e, w18);
+    if (kind != Trunk::Bike) give_trunk(e, w18);
     return true;
 }
 
@@ -583,7 +597,7 @@ RG_MSABI uint64_t on_is_bike(uint64_t model)
 }
 
 // Each 32-hex-digit string in the array after "key".
-int apply_list(std::string_view j, const char* key, bool bike)
+int apply_list(std::string_view j, const char* key, Trunk kind)
 {
     const std::string k = std::string("\"") + key + "\"";
     size_t at = j.find(k);
@@ -606,9 +620,9 @@ int apply_list(std::string_view j, const char* key, bool bike)
             ok = hi >= 0 && lo >= 0;
             h[b] = static_cast<uint8_t>(hi * 16 + lo);
         }
-        if (ok && apply(h, bike)) {
+        if (ok && apply(h, kind)) {
             ++n;
-            if (bike) remember_bike(h);
+            if (kind == Trunk::Bike) remember_bike(h);
         }
     }
     return n;
@@ -674,7 +688,8 @@ void VISE_CALL on_cars(void*, vise_str_view_t, vise_str_view_t payload)
     resolve();
     if (!g_on) return;
     const std::string_view j(payload.data ? payload.data : "", payload.data ? payload.len : 0);
-    const int n = apply_list(j, "cars", false) + apply_list(j, "bikes", true);
+    const int n = apply_list(j, "cars", Trunk::Car) + apply_list(j, "bikes", Trunk::Bike) + apply_list(j, "bare", Trunk::Bare);
+    apply_list(j, "hide", Trunk::Hide);
     if (n != g_last_count) {
         g_last_count = n;
         char line[96];
@@ -823,7 +838,16 @@ void send_ready()
                      VISE_EVENT_EMIT_DEFERRED);
 }
 
-void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t) { send_ready(); }
+void send_vehicle(void*, const char* json, size_t len)
+{
+    g_api.emit_event("rgvi.vehicles", std::string(json, len), VISE_EVENT_EMIT_DEFERRED);
+}
+
+void VISE_CALL on_hello(void*, vise_str_view_t, vise_str_view_t)
+{
+    send_ready();
+    if (rg::host().custom_vehicles) rg::host().custom_vehicles(nullptr, &send_vehicle);
+}
 
 bool parse_hex(std::string_view hex, uint8_t* out, size_t bytes)
 {

@@ -3,11 +3,13 @@
 
 pub mod phone;
 pub mod settings;
+pub mod vehicles;
 mod vise;
 
+use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -35,7 +37,11 @@ struct RgHost {
     phone_frame: unsafe extern "C" fn(*mut u64, *mut u32, *mut u32) -> *const u8,
     phone_start: extern "C" fn(),
     phone_stop: extern "C" fn(),
+    custom_vehicles: unsafe extern "C" fn(*mut c_void, TakeText),
 }
+
+/// Given a text and its length, good for that call only.
+type TakeText = unsafe extern "C" fn(*mut c_void, *const c_char, usize);
 
 unsafe extern "C" {
     fn rg_set_host(host: *const RgHost);
@@ -60,6 +66,8 @@ static ARMORED: AtomicBool = AtomicBool::new(false);
 static FREE: AtomicBool = AtomicBool::new(false);
 static MULTIPLIER: AtomicU64 = AtomicU64::new(PRICE_MULTIPLIER.default.to_bits());
 static PHONE: Mutex<Option<Phone>> = Mutex::new(None);
+/// The pictures of custom vehicles, by the name the scripts give them. None before their files are read.
+static CUSTOM: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
 /// Runs a callback's body; a panic must not cross into C.
 fn guarded<T>(otherwise: T, body: impl FnOnce() -> T) -> T {
@@ -161,6 +169,31 @@ fn send_to_script(message: &Value) {
     unsafe { rg_phone_emit(text.as_ptr().cast(), text.len()) };
 }
 
+/// A folder PengVIn names, if it does.
+fn folder(name: &str) -> Option<&Path> {
+    (!name.is_empty()).then(|| Path::new(name))
+}
+
+/// The files of custom vehicles, read anew each time the scripts start.
+unsafe extern "C" fn custom_vehicles(user: *mut c_void, take: TakeText) {
+    guarded((), || {
+        let Some(host) = HOST.get() else { return };
+        let mods = folder(host.mod_dir()).and_then(Path::parent);
+        let found = vehicles::read(folder(host.data_dir()), mods);
+        if found.too_many {
+            log(
+                LogLevel::Warn,
+                "over 300 files of custom vehicles; the ones after that aren't read",
+            );
+        }
+        *CUSTOM.lock().unwrap_or_else(PoisonError::into_inner) = Some(found.pictures);
+        for event in found.events {
+            // SAFETY: the caller's own function and variable; the text is live for the call.
+            unsafe { take(user, event.as_ptr().cast(), event.len()) };
+        }
+    });
+}
+
 /// Where the title's store of pictures is, as one number a character, and when it was looked for. Empty when it can't be used:
 /// looked for again after a while, as upstream does.
 static STORE: Mutex<Option<(Vec<u32>, Instant)>> = Mutex::new(None);
@@ -182,8 +215,14 @@ fn find_store() -> Vec<u32> {
     store.map_or_else(Vec::new, |path| path.chars().map(u32::from).collect())
 }
 
-/// The title's picture of a model. On the pictures' own thread.
+/// The title's picture of a model, or a custom vehicle's. On the pictures' own thread.
 fn vehicle_picture(model: &str) -> Option<Pixels> {
+    if model.starts_with("custom_") {
+        let custom = CUSTOM.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = custom.as_ref()?.get(model)?.clone();
+        drop(custom);
+        return pictures::jpeg(&std::fs::read(file).ok()?);
+    }
     let mut store = STORE.lock().unwrap_or_else(PoisonError::into_inner);
     if (store.as_ref()).is_some_and(|(path, at)| path.is_empty() && at.elapsed() >= LOOK_AGAIN) {
         *store = None;
@@ -335,7 +374,12 @@ impl NativeMod for RealGaragesVi {
             phone_frame,
             phone_start,
             phone_stop,
+            custom_vehicles,
         };
+        // there from the start, so a player can find where their own files go
+        if let Some(data) = folder(host.data_dir()) {
+            let _ = std::fs::create_dir_all(data.join(vehicles::OWN));
+        }
         // SAFETY: the plugin copies the table; the host's own lives as long as the process.
         unsafe { rg_set_host(&raw const table) };
         Ok(Self {
