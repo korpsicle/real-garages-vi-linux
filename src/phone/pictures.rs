@@ -15,7 +15,7 @@ use tiny_skia::{IntSize, Pixmap};
 
 /// Pictures not shown for the longest are let go above this.
 const ROOM: usize = 48 << 20;
-/// Of a side, and of what a picture may unpack to.
+/// Of a side; a picture may unpack to one of this size.
 const LARGEST: u32 = 4096;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -35,7 +35,7 @@ pub struct Pixels {
     pub data: Vec<u8>,
 }
 
-/// The title's picture of a model. Asked on the pictures' own thread.
+/// The title's picture of a model, or a custom vehicle's from its maker. Asked on the pictures' own thread.
 pub type Vehicles = fn(&str) -> Option<Pixels>;
 
 /// A picture and its size in pixels.
@@ -167,10 +167,10 @@ impl Drop for Pictures {
 
 /// An id or a model and nothing else: it becomes a file's name.
 fn plain(name: &str) -> bool {
-    (1..=40).contains(&name.len())
+    (1..=47).contains(&name.len()) // custom_ and a model of 40
         && name
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
 fn make((picture, wide, high): &Wanted, lots: &Path, vehicles: Vehicles) -> Option<Pixmap> {
@@ -189,20 +189,24 @@ fn make((picture, wide, high): &Wanted, lots: &Path, vehicles: Vehicles) -> Opti
     cover(&pixels, *wide, *high, closer)
 }
 
-/// Only what upstream ships: three colours, 8 bits each.
-fn jpeg(file: &[u8]) -> Option<Pixels> {
+/// Three colours or only greys, 8 bits each: what upstream ships, and what the maker of a custom vehicle may have put beside its file.
+pub fn jpeg(file: &[u8]) -> Option<Pixels> {
     let mut decoder = jpeg_decoder::Decoder::new(file);
-    decoder.set_max_decoding_buffer_size((LARGEST * LARGEST) as usize);
+    decoder.set_max_decoding_buffer_size((LARGEST * LARGEST * 3) as usize);
     let rgb = decoder.decode().ok()?;
     let info = decoder.info()?;
-    if info.pixel_format != jpeg_decoder::PixelFormat::RGB24 {
-        return None;
-    }
-    let data = rgb.as_chunks::<3>().0.iter();
+    let data = match info.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => {
+            let pixels = rgb.as_chunks::<3>().0.iter();
+            pixels.flat_map(|&[r, g, b]| [r, g, b, 255]).collect()
+        }
+        jpeg_decoder::PixelFormat::L8 => rgb.iter().flat_map(|&l| [l, l, l, 255]).collect(),
+        _ => return None,
+    };
     Some(Pixels {
         wide: u32::from(info.width),
         high: u32::from(info.height),
-        data: data.flat_map(|&[r, g, b]| [r, g, b, 255]).collect(),
+        data,
     })
 }
 
@@ -324,10 +328,11 @@ mod tests {
         assert!(cover(&short, 10, 10, 1.0).is_none());
         assert!(cover(&halves(8, 8), 0, 10, 1.0).is_none());
         assert!(jpeg(b"not a picture").is_none());
-        for name in ["", "../marv", "Banshee", "a.b", &"a".repeat(41)] {
+        for name in ["", "../marv", "Banshee", "a.b", &"a".repeat(48)] {
             assert!(!plain(name), "{name}");
         }
         assert!(plain("216c_streamer"));
+        assert!(plain(&format!("custom_{}", "a-".repeat(20))));
     }
 
     #[test]

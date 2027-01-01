@@ -7,7 +7,7 @@ airfield from an app on the phone, register your cars, boats and aircraft there,
 drive one away, or have it brought to you, fixed up, by Rafi. He also modifies them: cars in town, and cars, boats, planes and
 helicopters at Wild Hog Point.
 
-This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.34.0,
+This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.35.0,
 MIT), maintained collaboratively with **korpsicle**, **gw1337**, and **AR.Levis**. Please report Linux and PengVIn issues in
 this repository.
 
@@ -24,6 +24,9 @@ this repository.
   pick in the app's Settings.
 - **Registration fees match the title's own**, per model. Work vehicles the state won't register go through off the books, at
   three times the price.
+- **Custom vehicles:** one that another mod adds can be registered too, for $500, and kept like the rest. Makers can give theirs
+  a name, category, picture and fee: [how it works](https://github.com/korpsicle/real-garages-vi/blob/main/custom-vehicles/README.md)
+  (on PengVIn, [where the files go](#custom-vehicles-where-the-files-go)).
 - **Your vehicles stay as you left them:** paint, parts, wear and body damage, on their space, through saves and reloads.
 - **Leave them anywhere:** your last two cars, and your last motorcycle, boat, helicopter and plane all stay where you left
   them, each marked on the map. Take out one more of a kind and the one you haven't used the longest goes back to its space.
@@ -157,6 +160,17 @@ can't open Sunshine in that save. You can go back to any version from 0.30.0 on 
 1. Install Real Garages VI from PengVIn's community mod catalog (**Browse**), with VISE, and turn it on.
 2. Start the title and open the phone: Sunshine is on the home screen. Read Marv's letter to begin.
 
+## Custom vehicles: where the files go
+
+A vehicle's maker can write a small file with its name, category, picture and fee; without one it can be registered all the same.
+The library looks for them each time the title starts, in two places:
+
+- In the vehicle's own mod, where its download has them: `mods/<the vehicle's mod>/plugins/real-garages-vi/vehicles`.
+- In the mod's own data, for files you add yourself: `mods/.pengvin/data/real-garages-vi/vehicles`. An update leaves it alone. When
+  two files are for the same vehicle, this one counts.
+
+Nobody has tried an add-on vehicle with Sunshine on PengVIn yet. If you do, [tell us](#feedback) how it went.
+
 ## Uninstall
 
 Remove the mod in PengVIn. It never writes to the title's own data. Your story saves keep a small record of your company, lots and
@@ -181,6 +195,8 @@ the mod:
   starts with `phone: the title's pictures`: please report it. Trailers and a few others have no picture.
 - **Marv is always last in the phone's Messages and Contacts**, and his conversation shows as unread after you load a save until
   you open it.
+- **Custom vehicles get no parts at Rafi's yet,** only repairs, tracker removal and registration. Trailers can't be registered. If a
+  custom vehicle's own mod is gone, your save still loads and its space stays empty until the mod is back.
 - **Only the title's own loot is kept in a Sunshine vehicle's trunk.** A bag with something from another mod in it isn't saved.
 - **The title's own loot icon can be off.** After a preset at Rafi's that puts you in a new car, it can stay floating where the old
   car was until you load a save. After a load it doesn't show on a car until you take a bag out and put it back. The loot is
@@ -226,9 +242,10 @@ the `=`, and propose the change. Keep every `{name}` as it is. Whoever helps is 
   search.
 - Upstream shows its phone app with a hidden web browser. Here the library draws the same app itself, so no browser is needed.
   It reads the title's pictures of vehicles straight from its files; if they can't be read, the app shows icons.
-- The settings are PengVIn's instead of a file.
+- The settings are PengVIn's instead of a file, and the files of custom vehicles are looked for
+  [in PengVIn's folders](#custom-vehicles-where-the-files-go).
 - The scripts in `scripts/lib`, and the app's languages and pictures of the lots, are upstream's own, fetched unchanged from
-  its 0.34.0 release when the mod is installed.
+  its 0.35.0 release when the mod is installed.
   `real_garages_garage.luau` and `real_garages_phone.luau` have small changes for the above. (If the native library ever
   fails to load, upstream error notices from `scripts/lib` may mention upstream's `.asi` plugin names.)
 
@@ -270,6 +287,16 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
 
 ## Changes
 
+- **0.35.0:** custom vehicles: register the ones other people made, and keep them like any other. The same as 0.35.0 for Windows. You
+  can go back to any version from 0.30.0 on.
+  - **Custom vehicles.** A vehicle that isn't the title's own can be registered with Marv for $500 and gets a space, deliveries and
+    a page in the app. Rafi repairs it, takes its tracker out and registers it, but doesn't sell parts for it yet.
+  - **For vehicle makers:** one small file gives a vehicle its name, category, picture and fee, and can turn its trunk's Loadout off
+    or hide what's in the trunk, for race cars and the like.
+  - If a custom vehicle's own mod is gone, the save still loads and its space stays empty. Deliveries and moves are refused without
+    a charge until the mod is back.
+  - Fixed: Chinese characters in Rafi's menu turned into sliced, jumping pieces after a few pages
+    ([#10](https://github.com/korpsicle/real-garages-vi-linux/issues/10)). Rafi 的中文菜单翻几页后，文字不再残缺、错位或跳动。
 - **0.34.0:** Rafi's menu overhauled, so it's far easier to browse, a Livery Studio with about 5 million combinations, and about
   100 new pages of parts. The same as 0.34.0 for Windows. You can go back to any version from 0.30.0 on.
   - **Livery Studio,** on the paint shop's first page: pick a design, then go through its styles, colors and finishes on the

@@ -27,6 +27,8 @@ struct RgHost {
     const uint8_t* (*phone_frame)(uint64_t* seq, uint32_t* wide, uint32_t* high);
     void (*phone_start)();
     void (*phone_stop)();
+    // Reads the files of custom vehicles (src/vehicles.rs) and gives `take` each payload of rgvi.vehicles (JSON), good for that call only.
+    void (*custom_vehicles)(void* user, void (*take)(void* user, const char* json, size_t len));
 };
 
 extern "C" {

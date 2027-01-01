@@ -457,6 +457,9 @@ const RgHost* rg_host()
         },
         [] { ++phone_running; },
         [] { --phone_running; },
+        [](void* user, void (*take)(void*, const char*, size_t)) {
+            for (const std::string_view one : {R"({"at":1,"of":2,"list":[]})", R"({"at":2,"of":2,"list":[]})"}) take(user, one.data(), one.size());
+        },
     };
     return &host;
 }
@@ -657,7 +660,7 @@ void everything_is_put_in_place()
           hooks.count(kStepper));
     CHECK(heard("rgvi.jammer.ready") == R"({"version":"1.0.0"})");
     CHECK(heard("rgvi.loadout.ready") ==
-          R"({"version":"2.12.0","on":true,"parts":true,"armored_vehicles":false,"everything_free":false,"price_multiplier":1.0000,"keeps":true,"items":true})");
+          R"({"version":"2.14.0","on":true,"parts":true,"armored_vehicles":false,"everything_free":false,"price_multiplier":1.0000,"keeps":true,"items":true})");
     CHECK(heard("rgvi.perf.ready") == R"({"version":"1.0.0","on":true})");
     CHECK(phone_running == 1 && !logged("isn't") && !logged("aren't"));
     // a script that starts later asks
@@ -665,6 +668,12 @@ void everything_is_put_in_place()
     send("rgvi.loadout.hello", "{}");
     send("rgvi.perf.hello", "{}");
     CHECK(!heard("rgvi.jammer.ready").empty() && !heard("rgvi.loadout.ready").empty() && !heard("rgvi.perf.ready").empty());
+    // and hears of the custom vehicles, every part in its order
+    events.clear();
+    send("rgvi.loadout.hello", "{}");
+    std::string parts;
+    for (const auto& e : events) if (e.name == "rgvi.vehicles") parts += e.payload;
+    CHECK(parts == R"({"at":1,"of":2,"list":[]}{"at":2,"of":2,"list":[]})");
 }
 
 void other_bytes_leave_the_title_alone()
@@ -837,6 +846,16 @@ void vehicles_get_the_loadout()
     CHECK(cars[0].model.at<uint32_t>(0x36C) == 0x55); // it had a trunk
     send("rgvi.loadout", R"({"cars":["zz",")");
     send("rgvi.loadout", "");
+}
+
+void a_custom_vehicles_trunk_can_show_nothing()
+{
+    start();
+    cars[0].lock_word(0x18) = 0x9; // the title gave it a crate
+    cars[1].lock_word(0x18) = 0x8;
+    send("rgvi.loadout", "{" + list("bare", {0}) + "," + list("hide", {1}) + "}");
+    CHECK(cars[0].lock_word(0x14) == 0x20000 && cars[0].lock_word(0x18) == 0x2081); // the Loadout without a crate or a tarp
+    CHECK(cars[1].lock_word(0x14) == 0 && cars[1].lock_word(0x18) == 0x80 && logged("Loadout on 1 Sunshine"));
 }
 
 void motorcycles_get_a_wheel_with_clothes()
@@ -1343,6 +1362,7 @@ const std::map<std::string, void (*)()> cases{
     CASE(half_made_vehicles_are_not_searched),
     CASE(sunshine_vehicles_are_not_stored),
     CASE(vehicles_get_the_loadout),
+    CASE(a_custom_vehicles_trunk_can_show_nothing),
     CASE(motorcycles_get_a_wheel_with_clothes),
     CASE(loot_goes_into_a_trunk),
     CASE(a_model_without_a_trunk_is_lent_one),

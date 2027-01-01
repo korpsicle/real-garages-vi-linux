@@ -37,6 +37,7 @@ cases!(
     half_made_vehicles_are_not_searched,
     sunshine_vehicles_are_not_stored,
     vehicles_get_the_loadout,
+    a_custom_vehicles_trunk_can_show_nothing,
     motorcycles_get_a_wheel_with_clothes,
     loot_goes_into_a_trunk,
     a_model_without_a_trunk_is_lent_one,
