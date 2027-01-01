@@ -148,7 +148,8 @@ and for all of them the language and what's built at Wild Hog Point.
 
 ## Requirements
 
-- **VISE** from the PengVIn community mod catalog.
+- **VISE** from the PengVIn community mod catalog, kept up to date. Before 1.2.5-pengvin.2, BuckMe's icon is missing in Rafi's
+  menu; everything else works.
 - Build 1.0.2.1 of the title. The mod stays off on other builds.
 
 ## Install
@@ -268,7 +269,7 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
 
 ## Changes
 
-- **0.30.1:** the first release from this repository, level with the Windows version. Everything since 0.23.1:
+- **0.30.1:** the first release from this repository, the same as 0.30.1 for Windows. Everything since 0.23.1:
   - **Sunshine in French and Spanish** (0.30.1): the app, Marv's texts, Rafi and his garage. The app's Settings has a Language choice.
   - **Two new lots** (0.30.0): Dino Golf in Frogswater, with eleven parking spaces and a helipad, $160,000, and Caladium Farm in
     Leonard County, eight spaces for buses, semis, the tank and the like, $180,000.
@@ -289,4 +290,4 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
   - Fixed: a replaced wreck could stay behind, hidden under the ground; a car's marker could stay on the map after it went back to its
     space; and getting into your own car could be reported as a car theft (0.24.0).
 - **0.23.1 and older:** the port by **gw1337** and **AR.Levis**, in PengVIn's community mod catalog.
-  [Upstream's changelog](https://github.com/korpsicle/real-garages-vi#changes) has what each version brought.
+  [Upstream's changelog](https://github.com/korpsicle/real-garages-vi/blob/main/CHANGELOG.md) has what each version brought.
