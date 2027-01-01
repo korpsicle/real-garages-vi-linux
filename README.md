@@ -7,7 +7,7 @@ airfield from an app on the phone, register your cars, boats and aircraft there,
 drive one away, or have it brought to you, fixed up, by Rafi. He also modifies them: cars in town, and cars, boats, planes and
 helicopters at Wild Hog Point.
 
-This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.30.1,
+This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.30.3,
 MIT), maintained collaboratively with **korpsicle**, **gw1337**, and **AR.Levis**. Please report Linux and PengVIn issues in
 this repository.
 
@@ -227,7 +227,7 @@ the `=`, and propose the change. Keep every `{name}` as it is. Whoever helps is 
   It reads the title's pictures of vehicles straight from its files; if they can't be read, the app shows icons.
 - The settings are PengVIn's instead of a file.
 - The scripts in `scripts/lib`, and the app's languages and pictures of the lots, are upstream's own, fetched unchanged from
-  its 0.30.1 release when the mod is installed.
+  its 0.30.3 release when the mod is installed.
   `real_garages_garage.luau` and `real_garages_phone.luau` have small changes for the above. (If the native library ever
   fails to load, upstream error notices from `scripts/lib` may mention upstream's `.asi` plugin names.)
 

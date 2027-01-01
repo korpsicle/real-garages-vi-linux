@@ -1,7 +1,7 @@
 [package]
 name = "real-garages-vi"
 description = "Real Garages VI for the title, ported to PengVIn native Linux Mod ABI v1"
-version = "0.30.1-pengvin.1"
+version = "0.30.3-pengvin.1"
 edition = "2024"
 license = "MIT"
 publish = false

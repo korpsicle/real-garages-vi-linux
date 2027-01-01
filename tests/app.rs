@@ -54,7 +54,7 @@ impl Phone {
                     );
                     match name.as_str() {
                         "ssr.status" => self.reply(id, true, self.status.clone()),
-                        "ssr.version" => self.reply(id, true, "0.30.1".into()),
+                        "ssr.version" => self.reply(id, true, "0.30.3".into()),
                         _ => self.calls.push((id, name, m["args"].clone())),
                     }
                 }
@@ -244,7 +244,7 @@ fn cars() -> Value {
 
 fn status() -> Value {
     json!({
-        "open": true, "version": "0.30.1", "llc": true, "llc_fee": 25000, "scuba_price": 1500, "keep": 2, "bank": 1234567, "cash": 500, "packed": true,
+        "open": true, "version": "0.30.3", "llc": true, "llc_fee": 25000, "scuba_price": 1500, "keep": 2, "bank": 1234567, "cash": 500, "packed": true,
         "lots": pack(&lots()), "cars": pack(&cars()), "car_fields": car_fields(), "sends": {"car": "Valiant Tempesta"},
         "unread": 1, "notes": ["Dominator parked at Ocean Beach Lot", "bought Ocean Beach Lot"],
         "messages": pack(&json!([

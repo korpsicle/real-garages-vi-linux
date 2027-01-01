@@ -13,7 +13,7 @@ use super::text::{dollars, number, price, spaces_line};
 use super::view::{self, Extra, HEADER, Item, LANE_EDGE, Page, Sort};
 use super::words::{self, Words, t, tr};
 
-pub const VERSION: &str = "0.30.1";
+pub const VERSION: &str = "0.30.3";
 const NAME: &str = "korpsicle/real-garages-vi";
 const POLL_S: f64 = 1.5;
 /// How long a call may wait for its answer.
