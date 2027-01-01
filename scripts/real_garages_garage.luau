@@ -28,11 +28,13 @@ local Swap = require("real_garages_shop_swap")
 local Menu = require("real_garages_shop_menu")
 local Door = require("real_garages_shop_door")
 local Draw = require("real_garages_shop_draw")
+local Radio = require("real_garages_shop_radio")
 local Lang = require("real_garages_lang")
 local T = Lang.t
-Lang.load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any })
+Lang.load({ fr = require("real_garages_lang_fr") :: any, es = require("real_garages_lang_es") :: any, zh = require("real_garages_lang_zh") :: any })
 
 -- Tuning ----------------------------------------------------------------------------------------------------------
+local fixing_t = 0 -- until Sunshine is told again that a car is still being put right
 local STOP_SPEED = 1.0 -- m/s: slower than this counts as stopped in the bay
 local info: any = nil -- the last answer about the bay (and the car you're in)
 local info_t = Now.INFO_EVERY_S
@@ -206,6 +208,7 @@ vise.on_tick(function(dt: number)
 		local sok, serr = pcall(Swap.tick_swap, dt)
 		if not sok then pcall(Swap.swap_fail, "error: " .. tostring(serr)) end
 	end
+	Radio.tick(dt)
 	local jok, jerr = pcall(Jammer.tick_jam, dt)
 	if not jok then Now.say("jammer failed: " .. tostring(jerr)) end
 	if Now.toast then
@@ -214,6 +217,13 @@ vise.on_tick(function(dt: number)
 	end
 	if Now.shop then G.cargo_again(Now.shop.car) end
 	pcall(Parts.tick_settling, dt)
+	local fixing = if Now.shop then nil else Parts.fixing()
+	if fixing then
+		fixing_t -= dt
+		if fixing_t <= 0 then fixing_t = 0.25; Sunshine.fixing(fixing) end
+	else
+		fixing_t = 0
+	end
 	pcall(Plates.tick, dt)
 	if Now.shop then
 		local ok, err = pcall(Menu.tick_shop, dt)

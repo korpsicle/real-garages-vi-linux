@@ -81,16 +81,21 @@ pub enum Face {
     Serif,
     SerifBold,
     SerifItalic,
+    /// Chinese, for the letters the others haven't got: never a style's own face.
+    Han,
+    HanBold,
 }
 
 impl Face {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Regular,
         Self::Semibold,
         Self::Bold,
         Self::Serif,
         Self::SerifBold,
         Self::SerifItalic,
+        Self::Han,
+        Self::HanBold,
     ];
 
     fn data(self) -> &'static [u8] {
@@ -101,6 +106,16 @@ impl Face {
             Self::Serif => include_bytes!("../fonts/Gelasio-Regular-subset.ttf"),
             Self::SerifBold => include_bytes!("../fonts/Gelasio-Bold-subset.ttf"),
             Self::SerifItalic => include_bytes!("../fonts/Gelasio-Italic-subset.ttf"),
+            Self::Han => include_bytes!("../fonts/NotoSansSC-Regular-subset.otf"),
+            Self::HanBold => include_bytes!("../fonts/NotoSansSC-Bold-subset.otf"),
+        }
+    }
+
+    /// Where a letter this face hasn't got may be.
+    fn instead(self) -> Self {
+        match self {
+            Self::Semibold | Self::Bold | Self::SerifBold | Self::HanBold => Self::HanBold,
+            Self::Regular | Self::Serif | Self::SerifItalic | Self::Han => Self::Han,
         }
     }
 
@@ -108,7 +123,9 @@ impl Face {
     /// (Segoe UI and Georgia; ours have their widths).
     fn metrics(self) -> (f32, f32) {
         match self {
-            Self::Regular | Self::Semibold | Self::Bold => (1.079, 0.251),
+            Self::Regular | Self::Semibold | Self::Bold | Self::Han | Self::HanBold => {
+                (1.079, 0.251)
+            }
             Self::Serif | Self::SerifBold | Self::SerifItalic => (0.917, 0.219),
         }
     }
@@ -298,11 +315,16 @@ impl Fonts {
         &self.faces[face as usize]
     }
 
-    fn glyph(&self, face: Face, c: char) -> GlyphId {
+    /// The letter, and the face it's in.
+    fn glyph(&self, face: Face, c: char) -> (Face, GlyphId) {
         let font = self.face(face);
         let id = font.glyph_id(c);
         if id.0 != 0 {
-            return id;
+            return (face, id);
+        }
+        let id = self.face(face.instead()).glyph_id(c);
+        if id.0 != 0 {
+            return (face.instead(), id);
         }
         // The fonts have no minus sign: the en dash looks the same.
         let instead = match c {
@@ -310,7 +332,22 @@ impl Fonts {
             '\u{202f}' | '\u{2009}' | '\u{a0}' => ' ',
             _ => '?',
         };
-        font.glyph_id(instead)
+        (face, font.glyph_id(instead))
+    }
+
+    /// Can every style show this letter?
+    pub fn has(&self, c: char) -> bool {
+        Face::ALL[..6].iter().all(|f| {
+            [*f, f.instead()]
+                .iter()
+                .any(|f| self.face(*f).glyph_id(c).0 != 0)
+        })
+    }
+
+    /// How far a letter moves the pen in this style.
+    fn step(&self, style: &TextStyle, c: char) -> f32 {
+        let (face, id) = self.glyph(style.face, c);
+        self.advance(face, style.size, id) + style.spacing
     }
 
     /// Pixels an em is for ab_glyph, which scales by the font's height.
@@ -325,11 +362,7 @@ impl Fonts {
     }
 
     pub fn width(&self, text: &str, style: &TextStyle) -> f32 {
-        text.chars()
-            .map(|c| {
-                self.advance(style.face, style.size, self.glyph(style.face, c)) + style.spacing
-            })
-            .sum()
+        text.chars().map(|c| self.step(style, c)).sum()
     }
 
     /// `text` cut with "…" to fit `width`, as CSS's ellipsis does.
@@ -341,7 +374,7 @@ impl Fonts {
         let mut used = 0.0;
         let mut out = String::new();
         for c in text.chars() {
-            used += self.advance(style.face, style.size, self.glyph(style.face, c)) + style.spacing;
+            used += self.step(style, c);
             if used + dots > width {
                 break;
             }
@@ -352,7 +385,7 @@ impl Fonts {
     }
 
     /// Breaks text with parts in their own faces into lines of at most `width`. White space counts as one space, and
-    /// a word longer than a line is broken anywhere.
+    /// a word longer than a line is broken anywhere. Chinese has no spaces: it's broken between letters.
     pub fn wrap(&self, parts: &[(&str, TextStyle)], width: f32) -> Vec<Line> {
         let mut letters: Vec<(char, usize)> = Vec::new();
         for (i, (text, _)) in parts.iter().enumerate() {
@@ -369,24 +402,25 @@ impl Fonts {
         while letters.last().is_some_and(|l| l.0 == ' ') {
             letters.pop();
         }
-        let wide = |l: &(char, usize)| {
-            let style = &parts[l.1].1;
-            self.advance(style.face, style.size, self.glyph(style.face, l.0)) + style.spacing
-        };
+        let wide = |l: &(char, usize)| self.step(&parts[l.1].1, l.0);
         let mut lines = Vec::new();
         let (mut start, mut at, mut used) = (0, 0, 0.0);
-        let mut space: Option<usize> = None;
+        // the last place to break at: where the line ends, and where the next one starts
+        let mut place: Option<(usize, usize)> = None;
         while at < letters.len() {
             let w = wide(&letters[at]);
+            if at > start && breaks(letters[at - 1].0, letters[at].0) {
+                place = Some((at, at));
+            }
             if letters[at].0 == ' ' {
-                space = Some(at);
+                place = Some((at, at + 1));
             } else if used + w > width + 0.01 && at > start {
-                let (end, next) = space.map_or((at, at), |s| (s, s + 1));
+                let (end, next) = place.unwrap_or((at, at));
                 lines.push(self.line(&letters[start..end], parts));
                 start = next;
                 at = next;
                 used = 0.0;
-                space = None;
+                place = None;
                 continue;
             }
             used += w;
@@ -450,6 +484,19 @@ impl Fonts {
         self.glyphs.insert(key, made.clone());
         made
     }
+}
+
+/// A Chinese letter or its punctuation.
+fn han(c: char) -> bool {
+    matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}')
+}
+
+/// May a line end between these two, without a space? A line never starts with a comma or ends with an opening bracket.
+fn breaks(before: char, after: char) -> bool {
+    (han(before) || han(after))
+        && before != ' '
+        && !"（《〈「『【〔“‘([$".contains(before)
+        && !"、。，．！？：；）》〉」』】〕”’…—·%)],.!?:;".contains(after)
 }
 
 /// One line of wrapped text: runs with their style and width.
@@ -703,13 +750,13 @@ impl Canvas {
         let row = (baseline * SCALE).round() as i32;
         let mut pen = x * SCALE;
         for c in text.chars() {
-            let id = self.fonts.glyph(style.face, c);
+            let (face, id) = self.fonts.glyph(style.face, c);
             let quarter = (pen * 4.0).round() as i32;
             let (whole, sub) = (quarter.div_euclid(4), quarter.rem_euclid(4) as u8);
-            if let Some(bits) = self.fonts.bits(style.face, px, id, sub) {
+            if let Some(bits) = self.fonts.bits(face, px, id, sub) {
                 self.glyph(&bits, whole, row, style.color);
             }
-            pen += self.fonts.advance(style.face, px, id) + style.spacing * SCALE;
+            pen += self.fonts.advance(face, px, id) + style.spacing * SCALE;
         }
     }
 
@@ -863,15 +910,15 @@ impl Canvas {
         }
         let mut x = rect.x + 13.0;
         let y = rect.y + 5.0 + baseline(style);
-        let font = self.fonts.face(style.face);
-        let unit = style.size / font.units_per_em().unwrap_or(2048.0);
         for c in text.chars() {
-            let id = self.fonts.glyph(style.face, c);
+            let (face, id) = self.fonts.glyph(style.face, c);
+            let font = self.fonts.face(face);
+            let unit = style.size / font.units_per_em().unwrap_or(2048.0);
             if let Some(path) = font.outline(id).and_then(|o| outline_path(&o, x, y, unit)) {
                 self.pixels
                     .fill_path(&path, &paint, FillRule::Winding, turned, None);
             }
-            x += self.fonts.advance(style.face, style.size, id) + style.spacing;
+            x += self.fonts.advance(face, style.size, id) + style.spacing;
         }
     }
 }
@@ -1005,4 +1052,39 @@ fn wallpaper() -> Pixmap {
         );
     }
     tile
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(text: &str, width: f32) -> Vec<String> {
+        let style = TextStyle::new(Face::Regular, 10.0, Color::hex(0));
+        let lines = Fonts::new().wrap(&[(text, style)], width);
+        assert!(lines.iter().all(|l| l.width <= width + 0.01), "{lines:?}");
+        lines
+            .iter()
+            .map(|l| l.runs.iter().map(|r| r.0.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn chinese_breaks_between_letters() {
+        // ten wide each
+        assert_eq!(
+            lines("你的车已经停好了", 35.0),
+            ["你的车", "已经停", "好了"]
+        );
+        // no line starts with a comma or ends with an opening bracket
+        assert_eq!(lines("你的车，停好了", 35.0), ["你的", "车，停", "好了"]);
+        assert_eq!(lines("停车（两个）", 35.0), ["停车", "（两", "个）"]);
+        // a name or a price stays whole, and a space at a break goes
+        assert_eq!(lines("登记 Cheetah", 45.0), ["登记", "Cheetah"]);
+        assert_eq!(lines("费用是$500元", 45.0), ["费用是", "$500元"]);
+    }
+
+    #[test]
+    fn words_break_at_spaces() {
+        assert_eq!(lines("a car, parked", 34.0), ["a car,", "parked"]);
+    }
 }

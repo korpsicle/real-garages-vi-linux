@@ -54,7 +54,7 @@ impl Phone {
                     );
                     match name.as_str() {
                         "ssr.status" => self.reply(id, true, self.status.clone()),
-                        "ssr.version" => self.reply(id, true, "0.30.1".into()),
+                        "ssr.version" => self.reply(id, true, "0.34.0".into()),
                         _ => self.calls.push((id, name, m["args"].clone())),
                     }
                 }
@@ -244,7 +244,7 @@ fn cars() -> Value {
 
 fn status() -> Value {
     json!({
-        "open": true, "version": "0.30.1", "llc": true, "llc_fee": 25000, "scuba_price": 1500, "keep": 2, "bank": 1234567, "cash": 500, "packed": true,
+        "open": true, "version": "0.34.0", "llc": true, "llc_fee": 25000, "scuba_price": 1500, "keep": 2, "bank": 1234567, "cash": 500, "packed": true,
         "lots": pack(&lots()), "cars": pack(&cars()), "car_fields": car_fields(), "sends": {"car": "Valiant Tempesta"},
         "unread": 1, "notes": ["Dominator parked at Ocean Beach Lot", "bought Ocean Beach Lot"],
         "messages": pack(&json!([
@@ -1104,7 +1104,7 @@ fn words(code: &str) -> Value {
 
 #[test]
 fn it_speaks_the_scripts_language() {
-    for code in ["fr", "es"] {
+    for code in ["fr", "es", "zh"] {
         let words = words(code);
         let said = |english: &str| words[english].as_str().unwrap().to_owned();
         let own = json!({"lang": code, "lang_choice": "auto", "lang_game": code});
@@ -1153,6 +1153,25 @@ fn it_speaks_the_scripts_language() {
         p.press(&"up ".repeat(12));
         p.press("a");
         assert_eq!(p.app.asking().unwrap().kicker, "Sunshine Registry");
+    }
+}
+
+/// Every letter upstream's Chinese uses, the app's and what Marv and the lots say, is in the fonts.
+#[test]
+fn the_fonts_have_the_chinese() {
+    let texts = [
+        format!("{APP}/lang/zh.json"),
+        "scripts/lib/real_garages_lang_zh.luau".to_owned(),
+    ];
+    let fonts = Canvas::new(None).fonts;
+    for file in texts {
+        let text =
+            std::fs::read_to_string(&file).expect("the languages: python3 tools/release.py lib");
+        let lacking: std::collections::BTreeSet<char> = text
+            .chars()
+            .filter(|c| !c.is_control() && !fonts.has(*c))
+            .collect();
+        assert!(lacking.is_empty(), "{file}: {lacking:?}");
     }
 }
 
