@@ -1,5 +1,5 @@
 name = "Real Garages VI"
-version = "0.30.3-pengvin.1"
+version = "0.34.0-pengvin.1"
 author = "korpsicle (PengVIn port)"
 description = "Buy storage lots, register your vehicles there from the Sunshine app on the phone, have them delivered, and tune them at Rafi's Garage."
 library = "libreal_garages_vi.so"

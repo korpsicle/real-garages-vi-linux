@@ -10,7 +10,7 @@ extern "C" vise_status_t VISE_CALL rg_vise_plugin_init(const vise_host_api_v1* h
     const vise::Host api(host);
     if (const auto st = api.check(); st != VISE_OK) return st;
     if (g_running) return VISE_ERR_ALREADY_REGISTERED;
-    if (const auto st = vise::fill_info(info, "real-garages-vi", "0.30.3", "korpsicle"); st != VISE_OK) return st;
+    if (const auto st = vise::fill_info(info, "real-garages-vi", "0.34.0", "korpsicle"); st != VISE_OK) return st;
     if (!rg::host().pengvin) return VISE_ERR_UNAVAILABLE;
     g_running = host;
     vehicle_search_start(api);

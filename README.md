@@ -7,7 +7,7 @@ airfield from an app on the phone, register your cars, boats and aircraft there,
 drive one away, or have it brought to you, fixed up, by Rafi. He also modifies them: cars in town, and cars, boats, planes and
 helicopters at Wild Hog Point.
 
-This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.30.3,
+This is the Linux / PengVIn port of [Real Garages VI](https://github.com/korpsicle/real-garages-vi) (currently at 0.34.0,
 MIT), maintained collaboratively with **korpsicle**, **gw1337**, and **AR.Levis**. Please report Linux and PengVIn issues in
 this repository.
 
@@ -20,8 +20,8 @@ this repository.
 - **An app made for big collections:** what's out and your lots side by side on Home, and All Vehicles sorted by lot, name,
   type or newest.
 - **Pictures** of the lots and of your vehicles. The vehicles' are the title's own, read from your copy: none are shipped.
-- **In English, French and Spanish**: the app, Marv and Rafi speak the title's language, or the one you pick in the app's
-  Settings.
+- **In English, French, Spanish and Simplified Chinese**: the app, Marv and Rafi speak the title's language, or the one you
+  pick in the app's Settings.
 - **Registration fees match the title's own**, per model. Work vehicles the state won't register go through off the books, at
   three times the price.
 - **Your vehicles stay as you left them:** paint, parts, wear and body damage, on their space, through saves and reloads.
@@ -76,7 +76,7 @@ away. It's marked on the map from the start, and trackers are jammed nearby. Pre
 that's registered (with Sunshine or the title). Parts are priced by slot and the car's class, never over $10,000 each (armor
 aside).
 
-- A full paint shop, with two-tone on doors, front fenders, trunk, side skirts and the whole body shell, in a second or third
+- A full paint shop with a **Livery Studio**, and two-tone on doors, front fenders, trunk, side skirts and the whole body shell, in a second or third
   paint or in carbon fiber. Wheels and tires with real names, and readable ride height with air suspension.
 - **Take it apart:** on most cars the doors, front fenders, hood, trunk, bumpers and grille come off, and go back on for free.
   Or put on dented and mismatched scrapyard ones.
@@ -176,8 +176,7 @@ the mod:
   Sunshine may be on the second home page.
 - **"VISE can't reach your story saves", and Sunshine stays closed.** Update VISE from the catalog, and check that Story Save Blobs
   is on in its settings, then start the title again.
-- **Rafi won't take you in, and says he can't show his menu.** Update VISE and restart. This one notice is in English in every
-  language.
+- **Rafi won't take you in, and says he can't show his menu.** Update VISE and restart.
 - **Icons in place of your vehicles' pictures:** the title's file of pictures couldn't be read. The log has a line about it that
   starts with `phone: the title's pictures`: please report it. Trailers and a few others have no picture.
 - **Marv is always last in the phone's Messages and Contacts**, and his conversation shows as unread after you load a save until
@@ -195,7 +194,7 @@ the mod:
 - **Gang hangout cars** near the 10th Avenue Lot are the title's own and keep turning up.
 - **Size limits:** Peacock Bay's slips take boats up to 62 ft, and Southpoint's stand takes planes up to 72 ft. A Dump or a crane
   only fits Caladium Farm's two biggest spaces.
-- **Rafi's Garage, some slots can't go back to stock:** paints, colourways, tints, wheels and kits like Race Prep. Pick one you
+- **Rafi's Garage, some slots can't go back to stock:** paints, colourways, tints, wheels and kits. Pick one you
   like, or use Back to Factory Look.
 - **Rafi's book** is in each save: go back to an older save and it's as it was then. A car only the title registered is booked by
   model (two of the same model share a book).
@@ -212,9 +211,11 @@ Something wrong on Linux or PengVIn? Report it in [this repository's issues](htt
 with the log and what you were doing. Know a spot that should be a lot, or have an idea for the mod itself?
 [Upstream's issues](https://github.com/korpsicle/real-garages-vi/issues/new/choose) have a short form for each.
 
-The French and Spanish are a first version, translated by Claude. If a line sounds wrong, you can fix it without any tools: open
-[French](https://github.com/korpsicle/real-garages-vi/blob/main/languages/fr.txt) or
-[Spanish](https://github.com/korpsicle/real-garages-vi/blob/main/languages/es.txt) upstream, press the pencil, change the line after
+The French and Spanish are a first version, translated by Claude. The Simplified Chinese is by
+[MrHuangJser](https://github.com/MrHuangJser), with the newest lines by Claude. If a line sounds wrong, you can fix it without any tools: open
+[French](https://github.com/korpsicle/real-garages-vi/blob/main/languages/fr.txt),
+[Spanish](https://github.com/korpsicle/real-garages-vi/blob/main/languages/es.txt) or
+[Chinese](https://github.com/korpsicle/real-garages-vi/blob/main/languages/zh.txt) upstream, press the pencil, change the line after
 the `=`, and propose the change. Keep every `{name}` as it is. Whoever helps is credited.
 
 ## What the port changes
@@ -227,7 +228,7 @@ the `=`, and propose the change. Keep every `{name}` as it is. Whoever helps is 
   It reads the title's pictures of vehicles straight from its files; if they can't be read, the app shows icons.
 - The settings are PengVIn's instead of a file.
 - The scripts in `scripts/lib`, and the app's languages and pictures of the lots, are upstream's own, fetched unchanged from
-  its 0.30.3 release when the mod is installed.
+  its 0.34.0 release when the mod is installed.
   `real_garages_garage.luau` and `real_garages_phone.luau` have small changes for the above. (If the native library ever
   fails to load, upstream error notices from `scripts/lib` may mention upstream's `.asi` plugin names.)
 
@@ -259,13 +260,44 @@ The build needs a C++20 compiler and Python 3.11 or newer. GitHub does the same 
 - The reader of the title's pictures of vehicles: Kerosene's too, a port of [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs)
   by Ahmet Dedeler, with tables from Microsoft's silicon-rans, MIT ([LICENSE-picture-reader.txt](LICENSE-picture-reader.txt)).
 - [VISE](https://github.com/letilav0/VISE) by letilav0, MIT ([LICENSE-VISE.txt](LICENSE-VISE.txt)).
+- Sunshine in Simplified Chinese: [MrHuangJser](https://github.com/MrHuangJser)'s
+  [pull request](https://github.com/korpsicle/real-garages-vi/pull/20) upstream.
 - Registration fees: [the vehicle list](https://github.com/korpsicle/real-garages-vi#credits) upstream names.
-- The app's fonts, in the library: Selawik, OFL 1.1 ([LICENSE-Selawik-OFL.txt](LICENSE-Selawik-OFL.txt)), and a subset of Gelasio,
-  OFL 1.1 ([LICENSE-Gelasio-OFL.txt](LICENSE-Gelasio-OFL.txt)). It's drawn with tiny-skia and ab_glyph;
+- The app's fonts, in the library: Selawik, OFL 1.1 ([LICENSE-Selawik-OFL.txt](LICENSE-Selawik-OFL.txt)), and subsets of Gelasio,
+  OFL 1.1 ([LICENSE-Gelasio-OFL.txt](LICENSE-Gelasio-OFL.txt)), and for Chinese Noto Sans SC, OFL 1.1
+  ([LICENSE-NotoSansSC-OFL.txt](LICENSE-NotoSansSC-OFL.txt)). It's drawn with tiny-skia and ab_glyph;
   they and the library's other Rust crates are in [LICENSE-rust-libraries.txt](LICENSE-rust-libraries.txt).
 
 ## Changes
 
+- **0.34.0:** Rafi's menu overhauled, so it's far easier to browse, a Livery Studio with about 5 million combinations, and about
+  100 new pages of parts. The same as 0.34.0 for Windows. You can go back to any version from 0.30.0 on.
+  - **Livery Studio,** on the paint shop's first page: pick a design, then go through its styles, colors and finishes on the
+    vehicle. About 5 million combinations; the title's own shops have 600,000 at the very most. Every wrap is there too, by
+    finish and color.
+  - **Rear rims of their own**, for a different look front and back, with rim stickers and lettering on the tires' tread.
+  - **Stickers, signs and door logos**: on the body, bumpers, tailgate, mudflaps and doors, wherever the vehicle takes them.
+    They come off again too.
+  - **Things on the seats**, logos on the headrests, more lights, police lights in the grille and bumpers, exhaust sounds and
+    pops, and what was left of the small stuff: flags, radars, horns, badges off.
+  - **Door handles and badges in their own material**, under Body: plastic, chrome, gold, carbon and more, apart from the rest
+    of the trim. Two-Tone and Accent can go on them too.
+  - **Colors for soft tops, vinyl roofs and boat canopies**, and the fourth and fifth paint of boats, aircraft and trucks.
+  - **Wheels & Tires in sections:** Rims, Tires, Size & Stance and Brakes, with the rims split up as the title's shops do it and
+    tires by brand and style. Wheel sizes can go back to stock.
+  - **Performance from weakest to strongest**, with the title's builds by name. Wheel Kits and Full Kits are on top and marked,
+    as they replace other parts; a full kit costs about what a wheel kit does.
+  - **Colors have their names**, many with a square of the color: tints, stitching, interiors, seats, trim, ropes, tire sides,
+    light bulbs and 1,100 liveries.
+  - **Materials in one place:** what each panel is made of is in the paint shop, with Trim, which is a lot cheaper. Fender pages
+    say which side they change.
+  - **Clearer Body and Armor pages:** scrapyard parts have that name and cost $100, armor says how much less damage the body
+    takes, and what did nothing is gone.
+  - **The radio stays as it was** through a visit to Rafi's: same station, same song, and off stays off.
+  - **Sunshine in Simplified Chinese**, by [MrHuangJser](https://github.com/MrHuangJser): the app, Marv, Rafi and his garage
+    follow the title's language, or pick it in the app's Settings.
+  - Fixed: a roof, spoiler or other panel in carbon or another material came back painted after a load, a delivery or a repair.
+  - Fixed: the marker on Jason's Place floated on the screen while you were in the house (0.30.3).
 - **0.30.1:** the first release from this repository, the same as 0.30.1 for Windows. Everything since 0.23.1:
   - **Sunshine in French and Spanish** (0.30.1): the app, Marv's texts, Rafi and his garage. The app's Settings has a Language choice.
   - **Two new lots** (0.30.0): Dino Golf in Frogswater, with eleven parking spaces and a helipad, $160,000, and Caladium Farm in

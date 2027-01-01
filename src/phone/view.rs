@@ -37,7 +37,12 @@ const LEFT: f32 = 12.0;
 const WIDE: f32 = PAGE_W - 24.0;
 const RADIUS: f32 = 14.0;
 /// Each in its own language.
-const LANGUAGES: [(&str, &str); 3] = [("en", "English"), ("fr", "Français"), ("es", "Español")];
+const LANGUAGES: [(&str, &str); 4] = [
+    ("en", "English"),
+    ("fr", "Français"),
+    ("es", "Español"),
+    ("zh", "简体中文"),
+];
 /// What has the focus in a lane stays this far from the screen's sides.
 pub const LANE_EDGE: f32 = 16.0;
 /// Up to this many vehicles, Home lists them all.
